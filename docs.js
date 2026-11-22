@@ -259,21 +259,32 @@ function docPdfReady(blob, file, name, n) {
 function dlBlob(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 // ใบแจ้งหนี้ / ใบเสร็จรับเงิน A4 (บิลทุกแบบ รวมบิลค่าใช้จ่ายเพิ่มเติมที่ออกให้ใครก็ได้)
 function docInvoice(d) {
-  const x = d.bill, b = d.b || {}, paid = x.status === 'ชำระแล้ว', th = n => Number(n || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `<div class="dflow" data-k="one"><div class="dsec"><div class="rcw" style="max-width:none">
-    <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start"><div><b style="font-size:19px">${dEsc(b.name)}</b><div style="color:#555;font-size:13px">${dEsc(b.address || '')}${b.tel ? '<br>โทร ' + dEsc(b.tel) : ''}</div></div>
-      <div style="text-align:right"><h1 style="font-size:24px;text-align:right">${paid ? 'ใบเสร็จรับเงิน' : 'ใบแจ้งหนี้'}</h1><div style="color:#555;font-size:13px">${paid ? 'RECEIPT' : 'INVOICE'}</div></div></div>
-    <div style="display:flex;justify-content:space-between;gap:16px;margin:16px 0 8px;padding:10px 14px;background:#f5f7fb;border-radius:10px">
-      <div><span style="color:#555">ชื่อผู้ชำระ</span><br><b style="font-size:16px">${dEsc(x.tenantName || '-')}</b>${x.room ? `<br>ห้อง ${dEsc(x.room)}` : ''}${x.payPhone ? `<br>โทร ${dEsc(x.payPhone)}` : ''}</div>
-      <div style="text-align:right">เลขที่ <b>${dEsc(paid && x.receiptNo ? x.receiptNo : x.no)}</b>${paid && x.receiptNo ? `<br><span style="color:#555">อ้างอิง ${dEsc(x.no)}</span>` : ''}<br>วันที่ ${dEsc(dShort(paid ? x.paidDate : (x.createdAt || '').slice(0, 10), 'th'))}${!paid && x.dueDate ? `<br>ครบกำหนด <b>${dEsc(dShort(x.dueDate, 'th'))}</b>` : ''}</div></div>
-    ${x.title ? `<p style="font-weight:700;margin:10px 0 4px">${dEsc(x.title)}</p>` : ''}
-    <table class="dtb"><tr style="background:#f1f5f9"><td style="width:12mm"><b>#</b></td><td><b>รายการ</b></td><td class="n"><b>จำนวนเงิน (บาท)</b></td></tr>${(x.items || []).map((i, k) => `<tr><td>${k + 1}</td><td>${dEsc(i.l)}</td><td class="n" style="font-weight:400">${th(i.a)}</td></tr>`).join('')}
-      <tr><td colspan="2" style="text-align:right"><b>รวมทั้งสิ้น</b></td><td class="n" style="font-size:17px">${th(x.total)}</td></tr></table>
-    ${x.note ? `<p style="color:#555">หมายเหตุ: ${dEsc(x.note)}</p>` : ''}
-    ${paid ? `<p>ชำระโดย <b>${dEsc(x.payMethod || '-')}</b> เมื่อ ${dEsc(dShort(x.paidDate, 'th'))} &nbsp; <span class="dpaid">ชำระแล้ว ✓</span></p>`
-      : `<div class="dbox"><b>ช่องทางชำระเงิน</b>${d.pay && d.pay.promptpay ? `<br>พร้อมเพย์: ${dEsc(d.pay.promptpay)}` : ''}${d.pay && d.pay.bank ? `<br>${dEsc(d.pay.bank)}` : ''}${d.pay && d.pay.cash ? `<br>${dEsc(d.pay.cash)}` : ''}${d.link ? `<br><span style="color:#555;font-size:12.5px">ดูบิล/สแกนจ่ายออนไลน์: ${dEsc(d.link)}</span>` : ''}</div>`}
-    <div class="dsig" style="margin-top:34px"><div><div class="blank"></div>ลงชื่อ ....................................................<br>( ${dEsc(x.tenantName || '                         ')} )<br>ผู้ชำระเงิน</div><div><div class="blank"></div>ลงชื่อ ....................................................<br>( ${dEsc((paid ? x.paidBy : x.createdBy) || b.landlord || '                         ')} )<br>${paid ? 'ผู้รับเงิน' : 'ผู้ออกบิล'}</div></div>
-    </div></div></div>`;
+  const x = d.bill, b = d.b || {}, paid = x.status === 'ชำระแล้ว', EN = d.lang === 'en', n2 = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  const L = EN ? { rc: 'Receipt', inv: 'Invoice', no: 'No.', room: 'Room', ten: 'Tenant', item: 'Item', desc: 'Description', paidOn: 'Payment date', due: 'Due date', issuedOn: 'Issue date', ref: 'Invoice ref.', by: 'Paid by', amt: 'Amount (THB)', total: 'Total', baht: 'THB', paidS: 'PAID', idc: 'Passport / ID No.', issued: 'Issued by', recv: 'Received by', words: 'Amount in words', sign: 'Signed', date: 'Date', tel: 'Tel', note: 'Note', pay: 'Payment' }
+    : { rc: 'ใบเสร็จรับเงิน', inv: 'ใบแจ้งหนี้', no: 'เลขที่', room: 'ห้อง', ten: 'ผู้เช่า', item: 'รายการ', desc: 'รายการ', paidOn: 'วันที่ชำระ', due: 'ครบกำหนด', issuedOn: 'วันที่ออก', ref: 'อ้างอิงใบแจ้งหนี้', by: 'ชำระโดย', amt: 'จำนวนเงิน (บาท)', total: 'รวมทั้งสิ้น', baht: 'บาท', paidS: 'ชำระแล้ว', idc: 'เลขบัตร / พาสปอร์ต', issued: 'ออกบิลโดย', recv: 'ผู้รับเงิน', words: 'จำนวนเงิน (ตัวอักษร)', sign: 'ลงชื่อ', date: 'วันที่', tel: 'โทร', note: 'หมายเหตุ', pay: 'ช่องทางชำระเงิน' };
+  const MEN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], dt = v => { v = String(v || '').slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(v)) return '-'; return EN ? (+v.slice(8)) + ' ' + MEN[+v.slice(5, 7) - 1] + ' ' + v.slice(0, 4) : dDate(v, 'th'); };
+  const kindL = EN ? (x.kind === 'รายเดือน' && x.month ? 'Monthly bill ' + MEN[+x.month.slice(5, 7) - 1] + ' ' + x.month.slice(0, 4) : ({ 'พิเศษ': 'Extra charge', 'แรกเข้า': 'Move-in', 'ย้ายออก': 'Move-out' })[x.kind] || x.kind || '') : (x.kind === 'รายเดือน' && x.month ? 'ค่าเช่าเดือน ' + DTH_M[+x.month.slice(5, 7) - 1] + ' ' + (+x.month.slice(0, 4) + 543) : x.kind === 'แรกเข้า' ? 'บิลแรกเข้าอยู่' : x.kind === 'ย้ายออก' ? 'บิลย้ายออก' : x.kind || '');
+  const mL = m => !EN ? m : ({ 'โอน/พร้อมเพย์': 'Bank transfer / PromptPay', 'เงินสด': 'Cash', 'หักเงินมัดจำ': 'Deducted from deposit' })[m] || m;
+  const words = EN ? (w => w.charAt(0).toUpperCase() + w.slice(1) + ' only')(dWordsEn(x.total)) : dBahtText(x.total);
+  const row = (k, v) => v ? `<div><span style="color:#555">${k}</span> ${v}</div>` : '';
+  const dots = '....................................';
+  return `<div class="dflow" data-k="one"><div class="dsec"><div class="rcx" style="position:relative">
+    <div style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;border-bottom:2px solid #111;padding-bottom:10px">
+      <div><b style="font-size:22px">${dEsc(b.name)}</b><div style="color:#444;font-size:13px;line-height:1.45">${dEsc(b.address || '')}${b.tel ? '<br>' + L.tel + ' ' + dEsc(b.tel) : ''}</div></div>
+      <div style="text-align:right"><b style="font-size:22px">${paid ? L.rc : L.inv}</b><div style="color:#444;font-size:13px">${L.no} ${dEsc(paid && x.receiptNo ? x.receiptNo : x.no)}</div></div></div>
+    ${paid ? `<span style="position:absolute;right:0;top:64px;border:3px solid #15803d;color:#15803d;font-weight:700;font-size:20px;border-radius:8px;padding:2px 12px;transform:rotate(-10deg);background:rgba(255,255,255,.85)">${L.paidS}</span>` : ''}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px;font-size:14px;line-height:1.7">
+      <div>${row(L.ten, dEsc(x.tenantName || '-'))}${row(L.room, x.room ? '<b>' + dEsc(x.room) + '</b>' : '')}${row(L.idc, dEsc(d.idCard || ''))}</div>
+      <div>${row(L.desc, dEsc(x.title || kindL))}${row(paid ? L.paidOn : L.due, dEsc(dt(paid ? x.paidDate : x.dueDate)))}${paid ? row(L.ref, dEsc(x.no)) : row(L.issuedOn, dEsc(dt(x.createdAt)))}${paid ? row(L.by, dEsc(mL(x.payMethod || '-'))) : ''}${row(L.issued, dEsc(x.createdBy || ''))}</div></div>
+    <table style="width:100%;border-collapse:collapse;margin-top:14px"><tr><th style="text-align:left;font-size:12.5px;border-bottom:1px solid #bbb;padding:7px 0">${L.item}</th><th style="text-align:right;font-size:12.5px;border-bottom:1px solid #bbb;padding:7px 0">${L.amt}</th></tr>
+      ${(x.items || []).map(i => `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb">${dEsc(i.l)}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right">${n2(i.a)}</td></tr>`).join('')}
+      <tr><td style="padding-top:12px;font-weight:700;font-size:19px">${L.total}</td><td style="padding-top:12px;font-weight:700;font-size:19px;text-align:right">${n2(x.total)} ${L.baht}</td></tr></table>
+    <div style="font-size:13.5px;margin-top:2px">${L.words} <b>${dEsc(words)}</b></div>
+    ${x.note ? `<p style="color:#444;margin:10px 0 0">${L.note}: ${dEsc(x.note)}</p>` : ''}
+    ${!paid ? `<div class="dbox"><b>${L.pay}</b>${d.pay && d.pay.promptpay ? `<br>PromptPay: ${dEsc(d.pay.promptpay)}` : ''}${d.pay && d.pay.bank ? `<br>${dEsc(d.pay.bank)}` : ''}${d.pay && d.pay.cash && !EN ? `<br>${dEsc(d.pay.cash)}` : ''}</div>` : ''}
+    <div class="dsig" style="margin-top:46px;line-height:2"><div>${L.sign} ${dots}<br>( ${dots} )<br>${paid ? L.recv : L.issued}<br>${L.date} ......../......../........</div>
+      <div>${L.sign} ${dots}<br>( ${dots} )<br>${L.ten}<br>${L.date} ......../......../........</div></div>
+  </div></div></div>`;
 }
 // หน้าแก้ไขสัญญา: แก้/เพิ่ม/ลบข้อความได้อิสระ (ช่องเซ็นชื่อระบบใส่ให้เอง)
 const DOC_TAGS = { P: 1, H1: 1, H2: 1, H3: 1, B: 1, STRONG: 1, I: 1, EM: 1, U: 1, BR: 1, UL: 1, OL: 1, LI: 1, TABLE: 1, TBODY: 1, THEAD: 1, TR: 1, TD: 1, TH: 1, SPAN: 1, DIV: 1, HR: 1 };

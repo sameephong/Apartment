@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=6.6">
+<link rel="stylesheet" href="app.css?v=6.9">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=6.6"></script>
-<script src="docs.js?v=6.6"></script>
-<script src="printer.js?v=6.6"></script>
+<script src="common.js?v=6.9"></script>
+<script src="docs.js?v=6.9"></script>
+<script src="printer.js?v=6.9"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -871,7 +871,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '6.6';
+const APP_FRONT = '6.7';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
@@ -2312,11 +2312,14 @@ function docTermsSheet(kind) {
 async function docTermsSave(key) { await act('saveSettings', { settings: { [key]: $('#dtT').value.trim() } }, 'บันทึกข้อความแล้ว'); await docLoad(DS.kind, DS.id); leaseSheet(DS.kind, DS.id, true); }
 
 /* ---------- ใบแจ้งหนี้ / ใบเสร็จ A4 + แก้ไขสัญญาอิสระ ---------- */
-function billA4(id) {
+function billA4(id, lang) {
   const b = billById(id), s = S(); if (!b) return; closeSheet();
-  docShow({ kind: 'invoice', lang: 'th', no: b.status === 'ชำระแล้ว' && b.receiptNo ? b.receiptNo : b.no, bill: b, link: FL().billLink ? billUrl(b) : '',
-    b: { name: s.buildingName || s.apartmentName, address: s.address, tel: s.lineTel1 || s.phone, landlord: s.landlordName || s.apartmentName }, pay: { promptpay: s.promptpay, bank: s.bankInfo, cash: s.cashInfo } });
-  const t = $('#docOv .dovbar b'); if (t) t.textContent = (b.status === 'ชำระแล้ว' ? 'ใบเสร็จรับเงิน ' : 'ใบแจ้งหนี้ ') + (b.status === 'ชำระแล้ว' && b.receiptNo ? b.receiptNo : b.no) + (b.room ? ' · ห้อง ' + b.room : '');
+  lang = lang || (localStorage.getItem('rcLang') || 'th'); try { localStorage.setItem('rcLang', lang); } catch (e) {}
+  const t0 = tenantById(b.tenantId), paid = b.status === 'ชำระแล้ว', no = paid && b.receiptNo ? b.receiptNo : b.no, EN = lang === 'en';
+  docShow({ kind: 'invoice', lang, no, bill: b, idCard: t0 ? t0.idCard : '', link: FL().billLink ? billUrl(b) : '',
+    b: { name: s.buildingName || s.apartmentName, address: s.address, tel: s.lineTel1 || s.phone, landlord: s.landlordName || s.apartmentName }, pay: { promptpay: s.promptpay, bank: s.bankInfo, cash: s.cashInfo } },
+    `<button class="btn sm" onclick="billA4(${q(id)},'${EN ? 'th' : 'en'}')">${EN ? '🇹🇭 ไทย' : '🇬🇧 English'}</button>`);
+  const t = $('#docOv .dovbar b'); if (t) t.textContent = (EN ? (paid ? 'Receipt ' : 'Invoice ') : (paid ? 'ใบเสร็จรับเงิน ' : 'ใบแจ้งหนี้ ')) + no + (b.room ? (EN ? ' · Room ' : ' · ห้อง ') + b.room : '');
 }
 async function docEditOpen() {
   await docSaveFields(); const d = await docLoad(DS.kind, DS.id), sg = d.signs || {};
