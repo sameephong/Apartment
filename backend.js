@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '6.6';
+const APP_VER = '7.0';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -129,8 +129,8 @@ function setup() {
     let sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
     if (name === 'Rooms') { try { ensureRoomsLayout_(true); } catch (e) {} }
-    sh.getRange(1, 1, 1, SCHEMA[name].length).setValues([SCHEMA[name]]).setFontWeight('bold');
-    sh.setFrozenRows(1);
+    const cur = sh.getLastColumn() ? sh.getRange(1, 1, 1, SCHEMA[name].length).getValues()[0].map(String) : [];
+    if (cur.join('|') !== SCHEMA[name].join('|')) { sh.getRange(1, 1, 1, SCHEMA[name].length).setValues([SCHEMA[name]]).setFontWeight('bold'); sh.setFrozenRows(1); }
   });
   const have = readAll_('Settings').map(r => r.key);
   DEFAULT_SETTINGS.forEach(d => { if (have.indexOf(d[0]) < 0) writeRow_('Settings', { key: d[0], value: d[1], description: d[2] }); });
@@ -153,7 +153,50 @@ function installWarmup() {
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'warmup') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('warmup').timeBased().everyMinutes(5).create();
 }
-function warmup() { MEMO = {}; prefetch_(); Object.keys(SCHEMA).forEach(n => { try { readAll_(n); } catch (e) {} }); }
+// อ่านเฉพาะชีตที่หน้าระบบใช้ (ไม่อ่านชีตบันทึก/ลายเซ็นที่ใหญ่ ทุก 5 นาที)
+const WARM_SHEETS = ['Settings', 'Rooms', 'Tenants', 'Bills', 'Meters', 'Repairs', 'Slips', 'News', 'Files', 'Expenses', 'LineUsers', 'Viewings', 'Tasks', 'Users'];
+function warmup() { MEMO = {}; prefetch_(); WARM_SHEETS.forEach(n => { try { if (SCHEMA[n]) readAll_(n); } catch (e) {} }); }
+
+/** ⚡ ทำให้ระบบเร็วขึ้น — รันจาก Apps Script ได้ หรือกดในระบบ (ตั้งค่า › ล้างข้อมูล) */
+function maintenance() { const r = maintenance_(); Logger.log(JSON.stringify(r)); return r; }
+function api_maintenance() { return { result: maintenance_() }; }
+function maintenance_() {
+  const ss = SpreadsheetApp.getActive(), P = PropertiesService.getScriptProperties(), out = { archived: {}, sheets: [], rows: 0, cols: 0, triggers: 0 };
+  let arc = null;
+  const archive = () => { if (arc) return arc; const id = P.getProperty('archiveId'); try { if (id) arc = SpreadsheetApp.openById(id); } catch (e) { arc = null; }
+    if (!arc) { arc = SpreadsheetApp.create('ดูแลตึก · ข้อมูลเก่า (archive)'); P.setProperty('archiveId', arc.getId()); } out.archiveUrl = arc.getUrl(); return arc; };
+  // 1) ย้ายบันทึกเก่าไปไฟล์ archive (ข้อมูลไม่หาย แค่ย้ายออก)
+  [['AuditLog', 90], ['ChatLog', 60]].forEach(([name, days]) => {
+    const sh = ss.getSheetByName(name); if (!sh) return;
+    const last = sh.getLastRow(); if (last < 2) return;
+    const H = SCHEMA[name], cut = addDays_(today_(), -days), vals = sh.getRange(2, 1, last - 1, H.length).getValues();
+    const day = v => String(v instanceof Date ? Utilities.formatDate(v, tz_(), 'yyyy-MM-dd') : v).slice(0, 10);
+    const old = vals.filter(r => r[0] !== '' && day(r[0]) < cut), keep = vals.filter(r => !(r[0] !== '' && day(r[0]) < cut));
+    if (!old.length) return;
+    const a = archive(); let as = a.getSheetByName(name); if (!as) { as = a.insertSheet(name); as.getRange(1, 1, 1, H.length).setValues([H]).setFontWeight('bold'); }
+    as.getRange(as.getLastRow() + 1, 1, old.length, H.length).setValues(old);
+    sh.getRange(2, 1, vals.length, H.length).clearContent();
+    if (keep.length) sh.getRange(2, 1, keep.length, H.length).setValues(keep);
+    sh.deleteRows(2 + keep.length, old.length); out.archived[name] = old.length; MEMO = {}; dropCache_(name);
+  });
+  // 2) ชีตสำรอง (…_backup_…) ย้ายไปไฟล์ archive
+  ss.getSheets().filter(sh => /_backup_/.test(sh.getName())).forEach(sh => { try { sh.copyTo(archive()).setName(sh.getName()); ss.deleteSheet(sh); out.sheets.push(sh.getName()); } catch (e) {} });
+  // 3) ตัดแถว/คอลัมน์ว่างท้ายชีต (ชีตที่มีช่องว่างเยอะจะช้า)
+  ss.getSheets().forEach(sh => {
+    try {
+      const lr = Math.max(sh.getLastRow(), 1), mr = sh.getMaxRows(), keep = lr + 50;
+      if (mr > keep + 100) { sh.deleteRows(keep + 1, mr - keep); out.rows += mr - keep; }
+      const H = SCHEMA[sh.getName()], lc = Math.max(sh.getLastColumn(), H ? H.length : 1), mc = sh.getMaxColumns();
+      if (mc > lc + 5) { sh.deleteColumns(lc + 3, mc - lc - 2); out.cols += mc - lc - 2; }
+    } catch (e) {}
+  });
+  // 4) ตัวตั้งเวลา: ลบตัวซ้ำ เหลืออย่างละ 1
+  const seen = {};
+  ScriptApp.getProjectTriggers().forEach(t => { const h = t.getHandlerFunction(); if (seen[h]) { ScriptApp.deleteTrigger(t); out.triggers++; } else seen[h] = 1; });
+  if (!seen.taskTick) { try { ScriptApp.newTrigger('taskTick').timeBased().everyMinutes(15).create(); } catch (e) {} }
+  MEMO = {};
+  return out;
+}
 
 /** แก้ข้อมูลใน Google Sheet ด้วยมือ → ล้างแคชของชีตนั้นอัตโนมัติ (ทำงานเอง ไม่ต้องตั้งค่า) */
 function onEdit(e) {
@@ -197,7 +240,7 @@ const ADMIN_API = {
   postNews: api_postNews, deleteNews: api_deleteNews,
   saveSettings: api_saveSettings, testLine: api_testLine,
   saveExpense: api_saveExpense, deleteExpense: api_deleteExpense, addExpenseFile: api_addExpenseFile, removeExpenseFile: api_removeExpenseFile,
-  clearData: api_clearData, resetRoom: api_resetRoom, saveRoomItems: api_saveRoomItems, setClean: api_setClean, clearChatLog: api_clearChatLog, botTest: api_botTest, unlinkLine: api_unlinkLine, setupRichMenu: api_setupRichMenu, saveViewing: api_saveViewing, deleteViewing: api_deleteViewing, docData: api_docData, docInfo: api_docInfo, docSign: api_docSign, docLink: api_docLink, docReset: api_docReset, docEdit: api_docEdit, repairRoomsFrom: api_repairRoomsFrom, saveTask: api_saveTask, taskDone: api_taskDone, taskNote: api_taskNote, deleteTask: api_deleteTask, saveUser: api_saveUser, setUserPin: api_setUserPin, changeMyPin: api_changeMyPin, auditLog: api_auditLog, lineQuota: api_lineQuota, bulkRoomItems: api_bulkRoomItems, renameRoomItem: api_renameRoomItem,
+  clearData: api_clearData, resetRoom: api_resetRoom, saveRoomItems: api_saveRoomItems, setClean: api_setClean, clearChatLog: api_clearChatLog, botTest: api_botTest, unlinkLine: api_unlinkLine, setupRichMenu: api_setupRichMenu, saveViewing: api_saveViewing, deleteViewing: api_deleteViewing, docData: api_docData, docInfo: api_docInfo, docSign: api_docSign, docLink: api_docLink, docReset: api_docReset, docEdit: api_docEdit, repairRoomsFrom: api_repairRoomsFrom, saveTask: api_saveTask, taskDone: api_taskDone, taskNote: api_taskNote, deleteTask: api_deleteTask, saveUser: api_saveUser, setUserPin: api_setUserPin, changeMyPin: api_changeMyPin, auditLog: api_auditLog, lineQuota: api_lineQuota, bulkRoomItems: api_bulkRoomItems, renameRoomItem: api_renameRoomItem, maintenance: api_maintenance,
 };
 const NO_DATA = { previewBills: 1, fileImage: 1, auditLog: 1 }; // คำสั่งที่ไม่ต้องส่งข้อมูลทั้งหมดกลับ
 
@@ -246,7 +289,7 @@ function guard_(key, max) {
 
 /* ---------- ผู้ใช้ระบบ: แต่ละคนมีชื่อ + PIN 6 หลักของตัวเอง → ระบบรู้ว่าใครทำรายการ ---------- */
 let ACTOR = null; // ผู้ใช้ที่ทำคำสั่งนี้ { id, name, role }
-const OWNER_ONLY = { saveSettings: 1, clearData: 1, resetRoom: 1, deleteRoom: 1, deleteBill: 1, unpay: 1, saveExpense: 1, deleteExpense: 1, addExpenseFile: 1, removeExpenseFile: 1,
+const OWNER_ONLY = { maintenance: 1, saveSettings: 1, clearData: 1, resetRoom: 1, deleteRoom: 1, deleteBill: 1, unpay: 1, saveExpense: 1, deleteExpense: 1, addExpenseFile: 1, removeExpenseFile: 1,
   saveUser: 1, setUserPin: 1, repairRoomsFrom: 1, clearChatLog: 1, setupRichMenu: 1, unlinkLine: 1, testLine: 1, auditLog: 1 };
 function actorName_() { return ACTOR ? ACTOR.name : ''; }
 function users_() { return readAll_('Users').filter(u => u.id); }
@@ -350,7 +393,8 @@ function api_publicInfo() {
 function api_getBill(req) {
   const b = bills_().filter(x => x.token && x.token === String(req.token || ''))[0];
   if (!b) throw new Error('ไม่พบบิลนี้');
-  return { bill: cleanBill_(b), info: publicSettings_() };
+  const o = cleanBill_(b), t = b.tenantId ? findBy_('Tenants', 'id', String(b.tenantId)) : null; o.idCard = t ? String(t.idCard || '') : '';
+  return { bill: o, info: publicSettings_() };
 }
 
 /* ============================ ห้อง ============================ */

@@ -41,6 +41,11 @@
     deleteRow(r) { DB[this.name].splice(r - 1, 1); }
     deleteRows(r, n) { DB[this.name].splice(r - 1, n); }
     copyTo() { const src = this.name; return { setName: n => { DB[n] = JSON.parse(JSON.stringify(DB[src])); } }; }
+    getName() { return this.name; }
+    getMaxRows() { return Math.max(1000, DB[this.name].length); }
+    getMaxColumns() { return 26; }
+    getLastColumn() { return (DB[this.name][0] || []).length; }
+    deleteColumns() {}
     setName(n) { DB[n] = DB[this.name]; delete DB[this.name]; this.name = n; return this; }
   }
   const book = {
@@ -61,7 +66,8 @@
     },
   };
 
-  window.SpreadsheetApp = { getActive: () => book };
+  const arcBook = { getSheetByName: () => null, insertSheet: n => { DB['ARC_' + n] = []; return new Sheet('ARC_' + n); }, getUrl: () => '#', getId: () => 'ARC' };
+  window.SpreadsheetApp = { getActive: () => book, create: () => arcBook, openById: () => arcBook };
   window.Session = { getScriptTimeZone: () => 'Asia/Bangkok' };
   window.Utilities = {
     formatDate(d, tz, f) {
@@ -95,7 +101,7 @@
   }) };
   window.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: t => ({ t, setMimeType() { return this; } }) };
   window.UrlFetchApp = { fetch: () => ({ getResponseCode: () => 200 }) };
-  window.ScriptApp = { getProjectTriggers: () => [] };
+  window.ScriptApp = { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create() {} }) }) }) };
   window.DriveApp = {
     getRootFolder: () => folder,
     getFolderById: () => folder,

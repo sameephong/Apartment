@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=6.9">
+<link rel="stylesheet" href="app.css?v=7.0">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=6.9"></script>
-<script src="docs.js?v=6.9"></script>
-<script src="printer.js?v=6.9"></script>
+<script src="common.js?v=7.0"></script>
+<script src="docs.js?v=7.0"></script>
+<script src="printer.js?v=7.0"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -871,7 +871,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '6.7';
+const APP_FRONT = '7.0';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
@@ -1713,7 +1713,8 @@ async function expFile(fileId, mime) {
 function dataContent() {
   const d = new Date(today() + 'T00:00:00'), def = UI.clrDate || (d.getDate() === 1 ? today() : addMonthStr(today().slice(0, 7), 1) + '-01');
   return { title: 'ล้างข้อมูล / เริ่มใช้จริง', sub: 'ลบข้อมูลที่บันทึกทดลองไว้ก่อนวันเริ่มใช้จริง · ห้อง ราคา ผู้เช่า เงินประกัน มิเตอร์ และการตั้งค่า ยังอยู่ครบ',
-    html: `<div id="fClr"><label class="f">ลบข้อมูลที่เกิดก่อนวันที่<input type="date" id="clrDate" value="${def}" oninput="UI.clrDate=this.value;clrCount()"></label>
+    html: `<div class="card" style="background:var(--ok-soft);border:0"><b>⚡ ทำให้ระบบเร็วขึ้น</b><div class="small" style="margin:4px 0 8px;line-height:1.5">ย้ายบันทึกเก่า (ประวัติการใช้งานเกิน 90 วัน · แชท LINE เกิน 60 วัน) และชีตสำรองเก่า ไปเก็บในไฟล์ Google Sheet แยก · ตัดแถวว่างท้ายชีต · ลบตัวตั้งเวลาที่ซ้ำ — <b>ไม่ลบบิล ห้อง ผู้เช่า หรือข้อมูลงาน</b></div><button class="btn ok" id="mtBtn" onclick="runMaint()">⚡ เริ่มเลย</button></div>
+      <div id="fClr"><label class="f">ลบข้อมูลที่เกิดก่อนวันที่<input type="date" id="clrDate" value="${def}" oninput="UI.clrDate=this.value;clrCount()"></label>
       ${[['bills', '🧾 บิลและการรับเงิน (รวมสลิป)', 'บิลรายเดือนนับตามเดือนของบิล · บิลอื่นนับตามวันที่ออกบิล'], ['repairs', '🔧 รายการแจ้งซ่อม', ''], ['expenses', '💸 ค่าใช้จ่ายของตึก', 'ไฟล์ที่แนบจะย้ายไปถังขยะใน Google Drive']].map(([k, l, d]) => `<label class="trow" style="cursor:pointer"><input type="checkbox" id="clr_${k}" checked onchange="clrCount()" style="width:20px;height:20px;flex:none"><div style="flex:1"><b>${l}</b>${d ? `<div class="muted small">${d}</div>` : ''}</div><b id="clrN_${k}"></b></label>`).join('')}</div>
       <div class="card" style="background:var(--warn-soft);border:0;font-size:14px;margin-top:10px">รายรับและกำไรก่อนวันที่เลือกจะหายไปด้วย เพราะคิดจากบิลที่รับเงินแล้วและค่าใช้จ่าย · ค่าเช่าล่วงหน้าที่ผู้เช่ายังเหลืออยู่จะคงไว้เท่าเดิม<br><b>ลบแล้วกู้คืนไม่ได้</b> (ถ้าอยากเก็บไว้ดู ให้ทำสำเนา Google Sheet ก่อน)</div>
       <button class="btn bad blk lg" onclick="clrRun()">🧹 ล้างข้อมูล</button>`, after: clrCount };
@@ -2395,7 +2396,7 @@ const AUDIT_L = { login: '🔓 เข้าสู่ระบบ', createBill: '
   approveSlip: '✅ อนุมัติสลิป', rejectSlip: '✖ ปฏิเสธสลิป', unpay: '↺ ยกเลิกรับเงิน', checkIn: '🔑 เช็คอิน', moveOut: '🚪 ย้ายออก', saveTenant: '✏️ แก้ไขผู้เช่า', saveRoom: '🚪 แก้ไขห้อง/การจอง', deleteRoom: '🗑 ลบห้อง',
   saveMeters: '💧 จดมิเตอร์', saveRepair: '🔧 อัปเดตงานซ่อม', createRepair: '🔧 แจ้งซ่อม', saveExpense: '💸 ค่าใช้จ่าย', deleteExpense: '🗑 ลบค่าใช้จ่าย', saveSettings: '⚙️ แก้ตั้งค่า', clearData: '🧹 ล้างข้อมูล',
   resetRoom: '🧹 เคลียร์ห้อง', uploadDoc: '📎 แนบไฟล์', deleteDoc: '🗑 ลบไฟล์', postNews: '📢 ประกาศ', docSign: '✍️ เซ็นเอกสาร', docInfo: '📄 แก้ข้อมูลเอกสาร', docEdit: '📄 แก้ไขสัญญา', docReset: '↺ ล้างลายเซ็น', docLink: '🔗 ส่งลิงก์เซ็น',
-  saveUser: '👤 แก้ไขผู้ใช้', setUserPin: '🔑 ตั้ง PIN ให้ผู้ใช้', setClean: '🧹 ทำความสะอาด', saveRoomItems: '🛏️ อุปกรณ์ห้อง', saveViewing: '📅 นัดดูห้อง', markRefund: '💸 คืนเงินประกัน', setPin: '🔐 รหัสผู้เช่า', resetPin: '🔐 รหัสผู้เช่า' };
+  maintenance: '⚡ ทำให้ระบบเร็วขึ้น', saveUser: '👤 แก้ไขผู้ใช้', setUserPin: '🔑 ตั้ง PIN ให้ผู้ใช้', setClean: '🧹 ทำความสะอาด', saveRoomItems: '🛏️ อุปกรณ์ห้อง', saveViewing: '📅 นัดดูห้อง', markRefund: '💸 คืนเงินประกัน', setPin: '🔐 รหัสผู้เช่า', resetPin: '🔐 รหัสผู้เช่า' };
 function auditText(x) { let d = {}; try { d = JSON.parse(x.detail || '{}'); } catch (e) {} const p = []; if (d.room) p.push('ห้อง ' + d.room); if (d.name) p.push(d.name); if (d.title) p.push(d.title); if (d.amount) p.push(money(d.amount) + ' ฿'); if (d.total) p.push(money(d.total) + ' ฿'); if (d.method) p.push(d.method); if (d.status) p.push(d.status); if (d.month) p.push(d.month); if (d.settings) p.push(d.settings); return p.join(' · '); }
 let AUD = { uid: '', log: null };
 VIEWS.audit = () => {
@@ -2687,6 +2688,13 @@ async function repSelDel() {
   await act('deleteRepairs', { ids }, 'ลบแล้ว ' + ids.length + ' รายการ'); UI.repSel = null; render();
 }
 window.addEventListener('hashchange', () => { if (UI.repSel) UI.repSel = null; repHdReset(); });
+
+async function runMaint() {
+  const b = $('#mtBtn'); if (b) { b.disabled = true; b.textContent = 'กำลังทำ… (อาจใช้ 1–3 นาที)'; }
+  try { const j = await api('maintenance', {}); const r = j.result || {}, a = r.archived || {};
+    uiAlert(`เรียบร้อย ✓\n• ย้ายประวัติการใช้งานเก่า ${a.AuditLog || 0} แถว\n• ย้ายแชท LINE เก่า ${a.ChatLog || 0} แถว\n• ย้ายชีตสำรอง ${(r.sheets || []).length} ชีต\n• ตัดแถวว่าง ${r.rows || 0} แถว · คอลัมน์ว่าง ${r.cols || 0}\n• ลบตัวตั้งเวลาซ้ำ ${r.triggers || 0}${r.archiveUrl ? '\n\nข้อมูลที่ย้ายอยู่ในไฟล์ “ดูแลตึก · ข้อมูลเก่า (archive)” ใน Google Drive' : ''}`);
+  } catch (e) { uiAlert(e.message); } finally { if (b) { b.disabled = false; b.textContent = '⚡ เริ่มเลย'; } }
+}
 </script>
 </body>
 </html>
