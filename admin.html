@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7.0">
+<link rel="stylesheet" href="app.css?v=7.1">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=7.0"></script>
-<script src="docs.js?v=7.0"></script>
-<script src="printer.js?v=7.0"></script>
+<script src="common.js?v=7.1"></script>
+<script src="docs.js?v=7.1"></script>
+<script src="printer.js?v=7.1"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -98,6 +98,10 @@ function prevReading(room, month) {
   const pick = k => { if (rec && rec[k + 'Prev'] !== '') return rec[k + 'Prev']; for (const m of earlier) { if (m[k + 'Cur'] !== '') return m[k + 'Cur']; if (m[k + 'Prev'] !== '') return m[k + 'Prev']; } return ''; };
   return { water: pick('water'), elec: pick('elec') };
 }
+// ห้องทั้งหมดสำหรับหน้าจดมิเตอร์ (ห้องว่างจดเตรียมไว้ได้ · นับความคืบหน้า/ออกบิลเฉพาะห้องที่มีผู้เช่า)
+function meterAllRooms(month) { const occ = {}; meterRooms(month).forEach(t => { occ[t.room] = t; }); return D.rooms.slice().sort((a, b) => a.room.localeCompare(b.room, undefined, { numeric: true })).map(r => occ[r.room] || { room: r.room, name: '', vacant: true }); }
+// เลขมิเตอร์ตั้งต้นวันเข้า: ถ้าจดเตรียมไว้ในเดือนนั้นแล้วใช้เลขนั้น ไม่งั้นใช้เลขครั้งก่อน
+function startReading(room, month) { const p = prevReading(room, month), rec = D.meters.find(m => m.month === month && m.room === room) || {}; return { water: rec.waterCur !== '' && rec.waterCur != null ? rec.waterCur : p.water, elec: rec.elecCur !== '' && rec.elecCur != null ? rec.elecCur : p.elec }; }
 function meterRooms(month) { return active().filter(t => t.startDate.slice(0, 7) <= month).sort((a, b) => a.room.localeCompare(b.room, undefined, { numeric: true })); }
 function meterDone(month) { return meterRooms(month).filter(t => { const r = D.meters.find(m => m.month === month && m.room === t.room); return r && r.waterCur !== '' && r.elecCur !== ''; }).length; }
 function badgeCounts() {
@@ -153,11 +157,25 @@ try { if (localStorage.getItem('pw_kb') === 'text') pwSwitch(true); } catch (e) 
   const cached = loadData('owner_cache');
   if (cached && cached.settings) { D = cached; start(); } // เปิดหน้าทันทีจากข้อมูลที่จำไว้
   syncBadge(true);
-  try { await api('getAll', {}, true); if (cached && cached.settings) render(); else start(); }
+  try { await api('getAll', {}, true); if (cached && cached.settings) renderKeep(); else start(); }
   catch (e) { if (/รหัสผ่าน|เข้าสู่ระบบใหม่/.test(e.message)) { store('owner_pw'); store('owner_tk'); store('owner_cache'); location.reload(); } else if (!cached) $('#loginErr').textContent = e.message; }
   syncBadge(false);
 })();
-async function refresh() { syncBadge(true); try { await api('getAll', {}, true); if (!$('#sbg').classList.contains('on')) render(); } catch (e) {} syncBadge(false); }
+async function refresh() { syncBadge(true); try { await api('getAll', {}, true); if (!$('#sbg').classList.contains('on')) renderKeep(); } catch (e) {} syncBadge(false); }
+// วาดหน้าใหม่โดยไม่ล้างสิ่งที่กำลังกรอก (ข้อมูลอัปเดตเบื้องหลัง / สลับแอปแล้วกลับมา)
+function renderKeep() {
+  const v = $('#view'); if (!v) return render();
+  const keep = [], key = el => el.id ? '#' + el.id : el.name ? (el.closest('[id]') ? '#' + el.closest('[id]').id + ' ' : '') + '[name="' + el.name + '"]' : null;
+  v.querySelectorAll('input,select,textarea').forEach(el => { const k = key(el); if (!k || el.type === 'file') return; keep.push([k, el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value, el.type]); });
+  const tog = [...v.querySelectorAll('.tog[id]')].map(el => [el.id, el.classList.contains('on')]), seg = [...v.querySelectorAll('.segb[id]')].map(el => { const b = el.querySelector('.on'); return [el.id, b ? b.dataset.v : null]; });
+  const act = document.activeElement && v.contains(document.activeElement) ? key(document.activeElement) : null, y = window.scrollY;
+  render();
+  keep.forEach(([k, val, t]) => { let el; try { el = v.querySelector(k); } catch (e) {} if (!el) return; if (t === 'checkbox' || t === 'radio') el.checked = val; else if (el.value !== val) el.value = val; });
+  tog.forEach(([id, on]) => { const el = document.getElementById(id); if (el) el.classList.toggle('on', on); });
+  seg.forEach(([id, val]) => { const el = document.getElementById(id); if (el && val != null) el.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === val)); });
+  window.scrollTo(0, y); if (act) { try { const el = v.querySelector(act); if (el) el.focus({ preventScroll: true }); } catch (e) {} }
+  if (typeof ciCalc === 'function' && $('#ciPrev')) try { ciCalc(); } catch (e) {}
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden && D && !$('#sbg').classList.contains('on') && ROUTE[0] !== 'meters') refresh(); });
 
 /* ================= Render ================= */
@@ -297,7 +315,7 @@ async function savePin(id) {
 }
 
 function checkInForm(r) {
-  const s = S(), st = r.status === 'จอง' && /^\d{4}-\d\d-\d\d/.test(r.bookAt || '') ? r.bookAt.slice(0, 10) : today(), months = +s.contractMonths === 6 ? 6 : 12, pr = prevReading(r.room, st.slice(0, 7));
+  const s = S(), st = r.status === 'จอง' && /^\d{4}-\d\d-\d\d/.test(r.bookAt || '') ? r.bookAt.slice(0, 10) : today(), months = +s.contractMonths === 6 ? 6 : 12, pr = startReading(r.room, st.slice(0, 7));
   const end = addDaysStr(addMonthStr(st.slice(0, 7), months) + st.slice(7), -1);
   const bk = r.status === 'จอง' ? r : {};
   return `${roomStatusCard(r)}${r.note ? `<div class="muted small" style="margin:-4px 2px 10px">หมายเหตุห้อง: ${esc(r.note)}</div>` : ''}
@@ -352,18 +370,18 @@ async function checkIn(room) {
 let mTimer = null, mDirty = {};
 VIEWS.meters = m => {
   m = m || curMonth();
-  const u = UI.meterUtil, rows = meterRooms(m), done = meterDone(m), issued = D.bills.some(b => b.kind === 'รายเดือน' && b.month === m);
+  const u = UI.meterUtil, rows = meterAllRooms(m), need = meterRooms(m).length, done = meterDone(m), issued = D.bills.some(b => b.kind === 'รายเดือน' && b.month === m);
   return {
     title: 'จดมิเตอร์ · ' + fmtMonth(m), sub: 'เลขครั้งก่อนขึ้นให้อัตโนมัติ · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
     html: `<div class="row" style="margin-bottom:8px"><input type="month" value="${m}" onchange="flushMeters().then(()=>go('meters/'+this.value))"><span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลเดือนนี้แล้ว</span>' : ''}</span></div>
-      <div class="row"><b id="mCount">จดแล้ว ${done}/${rows.length} ห้อง</b></div><div class="prog"><div style="width:${rows.length ? done / rows.length * 100 : 0}%;background:var(--o)"></div></div>
+      <div class="row"><b id="mCount">จดแล้ว ${done}/${need} ห้อง</b></div><div class="prog"><div style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>
       ${mSeg()}
       <div class="card" style="padding:4px 12px" id="mForm"><div class="row muted small" style="padding:8px 0;font-weight:700"><span style="width:52px">ห้อง</span><span style="flex:1">ครั้งก่อน</span><span style="flex:1.3">ครั้งนี้</span></div>
       ${rows.map(t => { const rec = D.meters.find(x => x.month === m && x.room === t.room) || {}, pv = prevReading(t.room, m)[u], cur = rec[u + 'Cur'] ?? '';
         return `<div class="row" style="padding:7px 0;border-top:1px solid #eef0f2;flex-wrap:nowrap" data-room="${esc(t.room)}" data-p${u}="${esc(pv)}" data-pwater="${esc(prevReading(t.room, m).water)}" data-pelec="${esc(prevReading(t.room, m).elec)}">
-          <b style="width:52px">${esc(t.room)}</b><span style="flex:1" class="tap" onclick="editPrev(this,'${u}')">${pv === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : esc(pv)} <span class="muted small">✎</span></span>
+          <b style="width:52px">${esc(t.room)}${t.vacant ? ' <span class="pl" style="font-size:10.5px">ว่าง</span>' : ''}</b><span style="flex:1" class="tap" onclick="editPrev(this,'${u}')">${pv === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : esc(pv)} <span class="muted small">✎</span></span>
           <span style="flex:1.3;display:flex;gap:6px;align-items:center"><input data-u="${u}" inputmode="numeric" type="number" value="${esc(cur)}" style="width:100%;text-align:right;padding:7px 9px" oninput="mInput(this)" onkeydown="mKey(event,this)"><span class="small u-${u}" style="min-width:52px;text-align:right"></span></span></div>`; }).join('') || '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
-      ${rows.length ? `<button class="btn pri blk lg" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล'} →</button>` : ''}`,
+      ${need ? `<button class="btn pri blk lg" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล'} →</button>` : ''}`,
     after: () => document.querySelectorAll('#mForm [data-room]').forEach(mRow),
   };
 };
@@ -1131,34 +1149,34 @@ VIEWS.meters = m => DESK() ? dMeters(m) : UI.meterUtil === 'both' || !UI.meterUt
 const mSeg = u => `<div class="seg" style="margin-top:10px">${[['both', '💧+⚡ ทั้งคู่'], ['water', '💧 น้ำ'], ['elec', '⚡ ไฟ']].map(([k, l]) => `<button class="${(UI.meterUtil || 'both') === k ? 'on' : ''}" onclick="flushMeters().then(()=>{UI.meterUtil='${k}';render()})">${l}</button>`).join('')}</div>`;
 function mMetersBoth(m) {
   m = m || curMonth();
-  const rows = meterRooms(m), done = meterDone(m), issued = D.bills.some(b => b.kind === 'รายเดือน' && b.month === m);
+  const rows = meterAllRooms(m), need = meterRooms(m).length, done = meterDone(m), issued = D.bills.some(b => b.kind === 'รายเดือน' && b.month === m);
   return {
     title: 'จดมิเตอร์ · ' + fmtMonth(m), sub: 'น้ำ + ไฟ ในแถวเดียว · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
     html: `<div class="row" style="margin-bottom:8px"><input type="month" value="${m}" onchange="flushMeters().then(()=>go('meters/'+this.value))"><span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลเดือนนี้แล้ว</span>' : ''}</span></div>
-      <div class="row"><b id="mCount">จดแล้ว ${done}/${rows.length} ห้อง</b></div><div class="prog"><div id="mBar" style="width:${rows.length ? done / rows.length * 100 : 0}%;background:var(--o)"></div></div>${mSeg()}
+      <div class="row"><b id="mCount">จดแล้ว ${done}/${need} ห้อง</b></div><div class="prog"><div id="mBar" style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>${mSeg()}
       <div class="card" style="padding:4px 10px" id="mForm"><div class="row muted small" style="padding:8px 0;font-weight:700;flex-wrap:nowrap"><span style="width:44px">ห้อง</span><span style="flex:1">💧 น้ำ</span><span style="flex:1">⚡ ไฟ</span></div>
       ${rows.map(t => { const rec = D.meters.find(x => x.month === m && x.room === t.room) || {}, pv = prevReading(t.room, m);
-        return `<div style="padding:7px 0;border-top:1px solid #eef0f2" data-room="${esc(t.room)}" data-pwater="${esc(pv.water)}" data-pelec="${esc(pv.elec)}"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="width:44px;padding-top:8px">${esc(t.room)}</b>
+        return `<div style="padding:7px 0;border-top:1px solid #eef0f2" data-room="${esc(t.room)}" data-pwater="${esc(pv.water)}" data-pelec="${esc(pv.elec)}"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="width:44px;padding-top:8px;line-height:1.2">${esc(t.room)}${t.vacant ? '<br><span class="pl" style="font-size:10.5px;padding:0 6px">ว่าง</span>' : ''}</b>
           ${['water', 'elec'].map(u => `<div style="flex:1;min-width:0"><input data-u="${u}" inputmode="numeric" type="number" value="${esc(rec[u + 'Cur'] ?? '')}" style="width:100%;text-align:right;padding:7px 8px" oninput="mInput(this)" onkeydown="mKey(event,this)">
             <div class="small" style="display:flex;justify-content:space-between;margin-top:2px"><span class="tap muted" onclick="editPrev(this,'${u}')">${pv[u] === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : 'ก่อน ' + esc(pv[u]) + ' ✎'}</span><span class="u-${u}"></span></div></div>`).join('<div style="width:8px"></div>')}
           </div><div class="row small" style="justify-content:flex-end;gap:8px"><span class="cost muted"></span><span class="st"></span></div></div>`; }).join('') || '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
-      ${rows.length ? `<button class="btn pri blk lg" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล'} →</button>` : ''}`,
+      ${need ? `<button class="btn pri blk lg" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล'} →</button>` : ''}`,
     after: () => document.querySelectorAll('#mForm [data-room]').forEach(mRow),
   };
 }
 function dMeters(m) {
   m = m || curMonth();
-  const rows = meterRooms(m), done = meterDone(m), issued = D.bills.some(b => b.kind === 'รายเดือน' && b.month === m);
+  const rows = meterAllRooms(m), need = meterRooms(m).length, done = meterDone(m), issued = D.bills.some(b => b.kind === 'รายเดือน' && b.month === m);
   return {
     title: 'จดมิเตอร์', sub: 'รอบเดือน ' + fmtMonth(m) + ' · เลขครั้งก่อนขึ้นให้อัตโนมัติ', wide: true,
     dright: `<input type="month" value="${m}" style="font-size:14px;padding:7px 10px" onchange="flushMeters().then(()=>go('meters/'+this.value))">`,
     html: `<div class="row" style="margin-bottom:12px;gap:12px"><div class="dtab" style="margin:0;border:0"><button class="on">💧 น้ำ + ⚡ ไฟ (กรอกพร้อมกัน)</button></div><span class="sp"></span>
-      <span class="pl ok" id="mSave" style="font-size:12.5px;padding:5px 12px">${issued ? 'ออกบิลเดือนนี้แล้ว' : 'บันทึกอัตโนมัติ ✓'}</span><span class="muted small" id="mCount">กรอกแล้ว ${done} / ${rows.length} ห้อง</span>
-      <div class="prog" style="width:160px;margin:0"><div id="mBar" style="width:${rows.length ? done / rows.length * 100 : 0}%;background:var(--o)"></div></div>
-      ${rows.length ? `<button class="btn pri" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล ' + rows.length + ' ห้อง'} ›</button>` : ''}</div>
+      <span class="pl ok" id="mSave" style="font-size:12.5px;padding:5px 12px">${issued ? 'ออกบิลเดือนนี้แล้ว' : 'บันทึกอัตโนมัติ ✓'}</span><span class="muted small" id="mCount">กรอกแล้ว ${done} / ${need} ห้อง</span>
+      <div class="prog" style="width:160px;margin:0"><div id="mBar" style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>
+      ${need ? `<button class="btn pri" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล ' + need + ' ห้อง'} ›</button>` : ''}</div>
       <div class="card" style="padding:0;overflow:auto" id="mForm"><table class="dt"><tr><th>ห้อง</th><th>ผู้เช่า</th><th class="r">น้ำ ก่อน</th><th>น้ำ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ไฟ ก่อน</th><th>ไฟ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ค่าน้ำ+ไฟ</th><th></th></tr>
       ${rows.map(t => { const rec = D.meters.find(x => x.month === m && x.room === t.room) || {}, pv = prevReading(t.room, m);
-        return `<tr data-room="${esc(t.room)}" data-pwater="${esc(pv.water)}" data-pelec="${esc(pv.elec)}"><td><b>${esc(t.room)}</b></td><td>${esc(t.name.split(' ')[0])}</td>
+        return `<tr data-room="${esc(t.room)}" data-pwater="${esc(pv.water)}" data-pelec="${esc(pv.elec)}"><td><b>${esc(t.room)}</b></td><td>${t.vacant ? '<span class="pl">ว่าง</span>' : esc(t.name.split(' ')[0])}</td>
           ${['water', 'elec'].map(u => `<td class="r muted tap" onclick="editPrev(this,'${u}')" title="แก้เลขครั้งก่อน">${pv[u] === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : money(pv[u])}</td><td><input data-u="${u}" type="number" inputmode="numeric" value="${esc(rec[u + 'Cur'] ?? '')}" oninput="mInput(this)" onkeydown="mKey(event,this)"></td><td class="r u-${u}"></td>`).join('')}
           <td class="r cost"></td><td class="st"></td></tr>`; }).join('')}</table>${rows.length ? '' : '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
       <div class="muted small" style="margin-top:10px">⌨️ กด Enter เพื่อไปห้องถัดไป · Tab เพื่อสลับน้ำ/ไฟ · คลิกเลขครั้งก่อนเพื่อแก้ · ระบบบันทึกเองทุกครั้งที่พิมพ์ และเตือนเมื่อเลขติดลบหรือสูงผิดปกติ</div>`,
