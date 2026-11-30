@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '7.2';
+const APP_VER = '7.3';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -468,7 +468,7 @@ function api_checkIn(req) {
 
   const month = start.slice(0, 7);
   if (has_(t.waterStart) || has_(t.elecStart)) {
-    const m = readAll_('Meters').filter(x => x.month === month && x.room === room.room)[0];
+    const m = meterOf_(readAll_('Meters'), month, room.room);
     const rec = Object.assign({ month, room: room.room, waterPrev: '', elecPrev: '' }, m || {});
     if (has_(t.waterStart)) rec.waterPrev = Number(t.waterStart);
     if (has_(t.elecStart)) rec.elecPrev = Number(t.elecStart);
@@ -566,7 +566,7 @@ function api_moveOut(req) {
   const bill = newBill_(t, KIND.OUT, month, items, date, { waterUnits, elecUnits });
   if (total <= 0) markPaid_(bill, PAY.DEPOSIT, total, date, null, total < 0 ? 'คืนเงินผู้เช่า ' + fmtNum_(-total) + ' บาท' : '');
   if (has_(req.waterCur) || has_(req.elecCur)) {
-    const m = meters.filter(x => x.month === month && x.room === t.room)[0];
+    const m = meterOf_(meters, month, t.room);
     const rec = Object.assign({ month, room: t.room, waterPrev: '', elecPrev: '' }, m || {});
     const prev = prevReading_(t.room, month, meters);
     if (rec.waterPrev === '') rec.waterPrev = prev.water;
@@ -597,7 +597,8 @@ function api_saveMeters(req) {
   const month = String(req.month || '');
   if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('เดือนไม่ถูกต้อง');
   const ex = {};
-  readAll_('Meters').forEach(m => { if (m.month === month) ex[m.room] = m; });
+  const all = readAll_('Meters'), dups = [];
+  all.forEach(m => { if (m.month === month && !ex[m.room]) ex[m.room] = meterOf_(all, month, m.room); });
   let saved = 0;
   (req.rows || []).forEach(r => {
     const keys = ['waterPrev', 'waterCur', 'elecPrev', 'elecCur'].filter(k => r[k] !== undefined);
@@ -607,10 +608,12 @@ function api_saveMeters(req) {
     keys.forEach(k => { rec[k] = has_(r[k]) ? Number(r[k]) : ''; });
     if (r.readDate !== undefined) rec.readDate = isDate_(String(r.readDate)) ? String(r.readDate) : '';
     if (r.prevReset !== undefined) rec.prevReset = r.prevReset === '1' || r.prevReset === true ? '1' : '';
+    if (old && old._dups) { old._dups.forEach(r => dups.push(r)); delete rec._dups; }
     writeRow_('Meters', rec, old && old._row);
     ex[rec.room] = Object.assign(rec, { _row: old ? old._row : sheet_('Meters').getLastRow() });
     saved++;
   });
+  if (dups.length) { dups.sort((a, b) => b - a).forEach(r => sheet_('Meters').deleteRow(r)); dropCache_('Meters'); } // ลบแถวซ้ำ (รวมค่าไว้แล้ว)
   return { result: { saved } };
 }
 
@@ -626,7 +629,7 @@ function computeMonth_(month) {
     const room = rooms[t.room] || {};
     const ex = all.filter(b => b.kind === KIND.MONTH && b.month === month && b.tenantId === t.id)[0];
     if (ex && ex.status !== ST.DUE) { out.skipped.push(t.room); return; }
-    const rec = meters.filter(m => m.month === month && m.room === t.room)[0];
+    const rec = meterOf_(meters, month, t.room);
     const prev = prevReading_(t.room, month, meters);
     const wp = rec && rec.waterPrev !== '' ? rec.waterPrev : prev.water, ep = rec && rec.elecPrev !== '' ? rec.elecPrev : prev.elec;
     if (!rec || rec.waterCur === '' || rec.elecCur === '' || wp === '' || ep === '') { out.missing.push(t.room); return; }
@@ -669,11 +672,13 @@ function api_previewBills(req) {
   return { preview: {
     count: c.list.length, total: round2_(c.list.reduce((a, x) => a + x.total, 0)), sum,
     updating: c.list.filter(x => x.ex).length, missing: c.missing, skipped: c.skipped, warnings: c.warnings,
+    rows: c.list.map(x => ({ room: x.t.room, name: x.t.name, total: x.total, update: !!x.ex })),
   } };
 }
 
 function api_generateBills(req) {
   const month = String(req.month || ''), c = computeMonth_(month), s = getSettings_();
+  if (Array.isArray(req.rooms)) { const want = new Set(req.rooms.map(String)); c.list = c.list.filter(x => want.has(String(x.t.room))); } // ออกบิลเฉพาะห้องที่เลือก
   const due = dueDate_(month, s.dueDay);
   const fresh = c.list.filter(x => !x.ex), nos = reserveNos_('invSeq', 'INV', fresh.length);
   let n = 0;
@@ -1320,8 +1325,17 @@ function utilItem_(k, units, prev, cur, s) {
   const rate = Number(s[k + 'Rate']) || 0, min = Number(s[k + 'Min']) || 0;
   return { l: (k === 'water' ? 'ค่าน้ำ ' : 'ค่าไฟ ') + units + ' หน่วย (' + prev + '→' + cur + ')', a: round2_(Math.max(units * rate, min)), k };
 }
+// เลขมิเตอร์ของห้องในเดือนนั้น — ถ้ามีหลายแถวซ้ำ (เคยเกิดจากแคช) รวมเป็นแถวเดียว ค่าล่าสุดชนะ
+function meterOf_(meters, month, room) {
+  const list = meters.filter(m => m.month === month && String(m.room) === String(room)).sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')));
+  if (list.length < 2) return list[0];
+  const o = Object.assign({}, list[0]);
+  list.slice(1).forEach(m => Object.keys(m).forEach(k => { if (m[k] !== '' && m[k] != null) o[k] = m[k]; }));
+  o._row = list[list.length - 1]._row; o._dups = list.slice(0, -1).map(m => m._row);
+  return o;
+}
 function prevReading_(room, month, meters) {
-  const rec = meters.filter(m => m.month === month && m.room === room)[0];
+  const rec = meterOf_(meters, month, room);
   const earlier = meters.filter(m => m.room === room && m.month < month).sort((a, b) => b.month.localeCompare(a.month));
   const pick = k => {
     if (rec && (rec[k + 'Prev'] !== '' || rec.prevReset === '1')) return rec[k + 'Prev']; // prevReset = ล้างเลขครั้งก่อนแล้ว ไม่ย้อนไปดูเดือนก่อน
