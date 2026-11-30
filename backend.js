@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '7.0';
+const APP_VER = '7.2';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -18,7 +18,7 @@ const SCHEMA = {
              'status', 'moveOutDate', 'pin', 'note', 'createdAt',
              'advanceRent', 'keyDeposit', 'cardFee', 'contractMonths', 'refundAmount', 'refundStatus', 'refundDate',
              'idCard', 'idAddress', 'contractNo', 'docLang', 'signMode', 'signed', 'docToken', 'docHtml', 'docDate', 'createdBy', 'docAttach'],
-  Meters:   ['month', 'room', 'waterPrev', 'waterCur', 'elecPrev', 'elecCur', 'updatedAt'],
+  Meters:   ['month', 'room', 'waterPrev', 'waterCur', 'elecPrev', 'elecCur', 'updatedAt', 'readDate', 'prevReset'],
   Bills:    ['id', 'no', 'token', 'kind', 'month', 'room', 'tenantId', 'tenantName', 'items',
              'waterUnits', 'elecUnits', 'total', 'dueDate', 'status', 'createdAt',
              'slipId', 'slipAt', 'rejectReason', 'rejectedAt',
@@ -601,10 +601,12 @@ function api_saveMeters(req) {
   let saved = 0;
   (req.rows || []).forEach(r => {
     const keys = ['waterPrev', 'waterCur', 'elecPrev', 'elecCur'].filter(k => r[k] !== undefined);
-    if (!keys.length) return;
+    if (!keys.length && r.readDate === undefined && r.prevReset === undefined) return;
     const old = ex[String(r.room)];
     const rec = Object.assign({ waterPrev: '', waterCur: '', elecPrev: '', elecCur: '' }, old || {}, { month, room: String(r.room), updatedAt: now_() });
     keys.forEach(k => { rec[k] = has_(r[k]) ? Number(r[k]) : ''; });
+    if (r.readDate !== undefined) rec.readDate = isDate_(String(r.readDate)) ? String(r.readDate) : '';
+    if (r.prevReset !== undefined) rec.prevReset = r.prevReset === '1' || r.prevReset === true ? '1' : '';
     writeRow_('Meters', rec, old && old._row);
     ex[rec.room] = Object.assign(rec, { _row: old ? old._row : sheet_('Meters').getLastRow() });
     saved++;
@@ -1322,7 +1324,7 @@ function prevReading_(room, month, meters) {
   const rec = meters.filter(m => m.month === month && m.room === room)[0];
   const earlier = meters.filter(m => m.room === room && m.month < month).sort((a, b) => b.month.localeCompare(a.month));
   const pick = k => {
-    if (rec && rec[k + 'Prev'] !== '') return rec[k + 'Prev'];
+    if (rec && (rec[k + 'Prev'] !== '' || rec.prevReset === '1')) return rec[k + 'Prev']; // prevReset = ล้างเลขครั้งก่อนแล้ว ไม่ย้อนไปดูเดือนก่อน
     for (const m of earlier) { if (m[k + 'Cur'] !== '') return m[k + 'Cur']; if (m[k + 'Prev'] !== '') return m[k + 'Prev']; }
     return '';
   };

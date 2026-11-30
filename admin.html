@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7.1">
+<link rel="stylesheet" href="app.css?v=7.2">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=7.1"></script>
-<script src="docs.js?v=7.1"></script>
-<script src="printer.js?v=7.1"></script>
+<script src="common.js?v=7.2"></script>
+<script src="docs.js?v=7.2"></script>
+<script src="printer.js?v=7.2"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -95,7 +95,7 @@ function latestMonthly() { const m = D.bills.filter(b => b.kind === 'ราย�
 function prevReading(room, month) {
   const rec = D.meters.find(m => m.month === month && m.room === room);
   const earlier = D.meters.filter(m => m.room === room && m.month < month).sort((a, b) => b.month.localeCompare(a.month));
-  const pick = k => { if (rec && rec[k + 'Prev'] !== '') return rec[k + 'Prev']; for (const m of earlier) { if (m[k + 'Cur'] !== '') return m[k + 'Cur']; if (m[k + 'Prev'] !== '') return m[k + 'Prev']; } return ''; };
+  const pick = k => { if (rec && (rec[k + 'Prev'] !== '' || rec.prevReset === '1')) return rec[k + 'Prev']; for (const m of earlier) { if (m[k + 'Cur'] !== '') return m[k + 'Cur']; if (m[k + 'Prev'] !== '') return m[k + 'Prev']; } return ''; };
   return { water: pick('water'), elec: pick('elec') };
 }
 // ห้องทั้งหมดสำหรับหน้าจดมิเตอร์ (ห้องว่างจดเตรียมไว้ได้ · นับความคืบหน้า/ออกบิลเฉพาะห้องที่มีผู้เช่า)
@@ -413,9 +413,11 @@ function mRow(row) {
 // เก็บค่าที่พิมพ์ไว้ทันที (ไม่หายแม้เปลี่ยนหน้าก่อนบันทึก)
 function mGrab(row) {
   const o = { room: row.dataset.room }; row.querySelectorAll('input[data-u]').forEach(inp => { const u = inp.dataset.u; o[u + 'Prev'] = row.dataset['p' + u]; o[u + 'Cur'] = inp.value.trim(); });
+  if (row.dataset.reset === '1') { o.prevReset = '1'; o.waterPrev = row.dataset.pwater; o.elecPrev = row.dataset.pelec; }
+  const dd = row.querySelector('input[data-d]'); if (dd) o.readDate = dd.value;
   mDirty[mMonth() + '|' + row.dataset.room] = Object.assign(mDirty[mMonth() + '|' + row.dataset.room] || {}, o);
 }
-function mInput(inp) { const row = inp.closest('[data-room]'); mRow(row); mGrab(row); $('#mSave').textContent = 'กำลังพิมพ์…'; clearTimeout(mTimer); mTimer = setTimeout(flushMeters, 1200); }
+function mInput(inp) { const row = inp.closest('[data-room]'), dd = row.querySelector('input[data-d]'); if (dd && !dd.value && inp.value.trim()) dd.value = today(); mRow(row); mGrab(row); $('#mSave').textContent = 'กำลังพิมพ์…'; clearTimeout(mTimer); mTimer = setTimeout(flushMeters, 1200); }
 function mKey(e, inp) {
   if (e.key !== 'Enter') return;
   e.preventDefault();
@@ -423,9 +425,24 @@ function mKey(e, inp) {
   if (nx) { nx.focus(); nx.select(); } else inp.blur();
 }
 async function editPrev(el, u) {
-  const row = el.closest('[data-room]'), v = await uiPrompt('เลขมิเตอร์' + (u === 'elec' ? 'ไฟ' : 'น้ำ') + 'ครั้งก่อนของห้อง ' + row.dataset.room, row.dataset['p' + u]);
-  if (v === null || v.trim() === '' || isNaN(+v)) return;
+  const row = el.closest('[data-room]'), v = await uiPrompt('เลขมิเตอร์' + (u === 'elec' ? 'ไฟ' : 'น้ำ') + 'ครั้งก่อนของห้อง ' + row.dataset.room + '\n(ลบให้ว่างแล้วกดตกลง = ล้างเลขครั้งก่อน)', row.dataset['p' + u]);
+  if (v === null) return;
+  if (v.trim() === '') return clearPrev(el, u);
+  if (isNaN(+v)) return;
   row.dataset['p' + u] = v.trim(); el.innerHTML = DESK() ? money(v.trim()) : esc(v.trim()) + ' <span class="muted small">✎</span>'; mRow(row); mGrab(row); flushMeters();
+}
+// ล้างเลขครั้งก่อน (เช่น ผู้เช่าใหม่ / เปลี่ยนมิเตอร์) → แสดง "ใส่เลขเริ่ม" ให้กรอกใหม่
+async function clearPrev(el, u) {
+  const row = el.closest('[data-room]'); if (!row) return;
+  if (!await uiConfirm('ล้างเลขมิเตอร์' + (u === 'elec' ? 'ไฟ' : 'น้ำ') + 'ครั้งก่อนของห้อง ' + row.dataset.room + '?\n(ใส่เลขเริ่มใหม่ได้ทีหลัง)', 'ล้าง', true)) return;
+  row.dataset['p' + u] = ''; row.dataset.reset = '1'; mRow(row); mGrab(row); await flushMeters(); renderKeep();
+}
+async function mDate(inp) { const row = inp.closest('[data-room]'); mGrab(row); $('#mSave').textContent = 'กำลังพิมพ์…'; clearTimeout(mTimer); mTimer = setTimeout(flushMeters, 800); }
+async function mAllDate() {
+  const d = ($('#mAllD') || {}).value; if (!d) return uiAlert('เลือกวันที่ก่อน');
+  let n = 0; document.querySelectorAll('#mForm [data-room]').forEach(row => { const dd = row.querySelector('input[data-d]'), has = [...row.querySelectorAll('input[data-u]')].some(i => i.value.trim() !== ''); if (dd && has) { dd.value = d; mGrab(row); n++; } });
+  if (!n) return uiAlert('ยังไม่มีห้องที่กรอกเลข · กรอกเลขก่อนแล้วค่อยตั้งวันที่');
+  await flushMeters(); toast('ตั้งวันที่จด ' + fmtDate(d) + ' ให้ ' + n + ' ห้องแล้ว');
 }
 async function flushMeters() {
   clearTimeout(mTimer);
@@ -889,7 +906,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '7.0';
+const APP_FRONT = '7.2';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
@@ -1154,12 +1171,13 @@ function mMetersBoth(m) {
     title: 'จดมิเตอร์ · ' + fmtMonth(m), sub: 'น้ำ + ไฟ ในแถวเดียว · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
     html: `<div class="row" style="margin-bottom:8px"><input type="month" value="${m}" onchange="flushMeters().then(()=>go('meters/'+this.value))"><span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลเดือนนี้แล้ว</span>' : ''}</span></div>
       <div class="row"><b id="mCount">จดแล้ว ${done}/${need} ห้อง</b></div><div class="prog"><div id="mBar" style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>${mSeg()}
+      <div class="row small" style="margin:-4px 0 8px;gap:6px;flex-wrap:nowrap"><span class="muted" style="white-space:nowrap">📅 วันที่จด</span><input type="date" id="mAllD" value="${today()}" style="padding:4px 6px;font-size:13px;flex:1;min-width:0"><button class="btn sm" onclick="mAllDate()">ใส่ให้ทุกห้องที่กรอกแล้ว</button></div>
       <div class="card" style="padding:4px 10px" id="mForm"><div class="row muted small" style="padding:8px 0;font-weight:700;flex-wrap:nowrap"><span style="width:44px">ห้อง</span><span style="flex:1">💧 น้ำ</span><span style="flex:1">⚡ ไฟ</span></div>
       ${rows.map(t => { const rec = D.meters.find(x => x.month === m && x.room === t.room) || {}, pv = prevReading(t.room, m);
         return `<div style="padding:7px 0;border-top:1px solid #eef0f2" data-room="${esc(t.room)}" data-pwater="${esc(pv.water)}" data-pelec="${esc(pv.elec)}"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="width:44px;padding-top:8px;line-height:1.2">${esc(t.room)}${t.vacant ? '<br><span class="pl" style="font-size:10.5px;padding:0 6px">ว่าง</span>' : ''}</b>
           ${['water', 'elec'].map(u => `<div style="flex:1;min-width:0"><input data-u="${u}" inputmode="numeric" type="number" value="${esc(rec[u + 'Cur'] ?? '')}" style="width:100%;text-align:right;padding:7px 8px" oninput="mInput(this)" onkeydown="mKey(event,this)">
-            <div class="small" style="display:flex;justify-content:space-between;margin-top:2px"><span class="tap muted" onclick="editPrev(this,'${u}')">${pv[u] === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : 'ก่อน ' + esc(pv[u]) + ' ✎'}</span><span class="u-${u}"></span></div></div>`).join('<div style="width:8px"></div>')}
-          </div><div class="row small" style="justify-content:flex-end;gap:8px"><span class="cost muted"></span><span class="st"></span></div></div>`; }).join('') || '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
+            <div class="small" style="display:flex;justify-content:space-between;margin-top:2px"><span><span class="tap muted" onclick="editPrev(this,'${u}')">${pv[u] === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : 'ก่อน ' + esc(pv[u]) + ' ✎'}</span>${pv[u] !== '' ? ` <a class="tap" style="color:var(--bad)" title="ล้างเลขครั้งก่อน" onclick="clearPrev(this,'${u}')">✕</a>` : ''}</span><span class="u-${u}"></span></div></div>`).join('<div style="width:8px"></div>')}
+          </div><div class="row small" style="justify-content:flex-end;gap:8px"><span class="muted" style="margin-right:auto;display:flex;align-items:center;gap:4px">📅 <input type="date" data-d value="${esc(rec.readDate || '')}" onchange="mDate(this)" title="วันที่จด" style="padding:3px 6px;font-size:13px;width:auto"></span><span class="cost muted"></span><span class="st"></span></div></div>`; }).join('') || '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
       ${need ? `<button class="btn pri blk lg" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล'} →</button>` : ''}`,
     after: () => document.querySelectorAll('#mForm [data-room]').forEach(mRow),
   };
@@ -1171,14 +1189,15 @@ function dMeters(m) {
     title: 'จดมิเตอร์', sub: 'รอบเดือน ' + fmtMonth(m) + ' · เลขครั้งก่อนขึ้นให้อัตโนมัติ', wide: true,
     dright: `<input type="month" value="${m}" style="font-size:14px;padding:7px 10px" onchange="flushMeters().then(()=>go('meters/'+this.value))">`,
     html: `<div class="row" style="margin-bottom:12px;gap:12px"><div class="dtab" style="margin:0;border:0"><button class="on">💧 น้ำ + ⚡ ไฟ (กรอกพร้อมกัน)</button></div><span class="sp"></span>
+      <span class="muted small">📅 วันที่จด</span><input type="date" id="mAllD" value="${today()}" style="font-size:13px;padding:5px 8px"><button class="btn sm" onclick="mAllDate()">ใส่ให้ทุกห้องที่กรอกแล้ว</button>
       <span class="pl ok" id="mSave" style="font-size:12.5px;padding:5px 12px">${issued ? 'ออกบิลเดือนนี้แล้ว' : 'บันทึกอัตโนมัติ ✓'}</span><span class="muted small" id="mCount">กรอกแล้ว ${done} / ${need} ห้อง</span>
       <div class="prog" style="width:160px;margin:0"><div id="mBar" style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>
       ${need ? `<button class="btn pri" onclick="flushMeters().then(()=>go('issue/${m}'))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิล ' + need + ' ห้อง'} ›</button>` : ''}</div>
-      <div class="card" style="padding:0;overflow:auto" id="mForm"><table class="dt"><tr><th>ห้อง</th><th>ผู้เช่า</th><th class="r">น้ำ ก่อน</th><th>น้ำ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ไฟ ก่อน</th><th>ไฟ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ค่าน้ำ+ไฟ</th><th></th></tr>
+      <div class="card" style="padding:0;overflow:auto" id="mForm"><table class="dt"><tr><th>ห้อง</th><th>ผู้เช่า</th><th class="r">น้ำ ก่อน</th><th>น้ำ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ไฟ ก่อน</th><th>ไฟ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ค่าน้ำ+ไฟ</th><th>วันที่จด</th><th></th></tr>
       ${rows.map(t => { const rec = D.meters.find(x => x.month === m && x.room === t.room) || {}, pv = prevReading(t.room, m);
         return `<tr data-room="${esc(t.room)}" data-pwater="${esc(pv.water)}" data-pelec="${esc(pv.elec)}"><td><b>${esc(t.room)}</b></td><td>${t.vacant ? '<span class="pl">ว่าง</span>' : esc(t.name.split(' ')[0])}</td>
-          ${['water', 'elec'].map(u => `<td class="r muted tap" onclick="editPrev(this,'${u}')" title="แก้เลขครั้งก่อน">${pv[u] === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : money(pv[u])}</td><td><input data-u="${u}" type="number" inputmode="numeric" value="${esc(rec[u + 'Cur'] ?? '')}" oninput="mInput(this)" onkeydown="mKey(event,this)"></td><td class="r u-${u}"></td>`).join('')}
-          <td class="r cost"></td><td class="st"></td></tr>`; }).join('')}</table>${rows.length ? '' : '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
+          ${['water', 'elec'].map(u => `<td class="r muted" style="white-space:nowrap"><span class="tap" onclick="editPrev(this,'${u}')" title="แก้เลขครั้งก่อน">${pv[u] === '' ? '<span class="badge b-warn">ใส่เลขเริ่ม</span>' : money(pv[u])}</span>${pv[u] !== '' ? ` <a class="tap" style="color:var(--bad);font-size:12px" title="ล้างเลขครั้งก่อน" onclick="clearPrev(this,'${u}')">✕</a>` : ''}</td><td><input data-u="${u}" type="number" inputmode="numeric" value="${esc(rec[u + 'Cur'] ?? '')}" oninput="mInput(this)" onkeydown="mKey(event,this)"></td><td class="r u-${u}"></td>`).join('')}
+          <td class="r cost"></td><td><input type="date" data-d value="${esc(rec.readDate || '')}" onchange="mDate(this)" title="วันที่จด" style="padding:4px 6px;font-size:13px"></td><td class="st"></td></tr>`; }).join('')}</table>${rows.length ? '' : '<div class="empty">ยังไม่มีห้องที่มีผู้เช่า</div>'}</div>
       <div class="muted small" style="margin-top:10px">⌨️ กด Enter เพื่อไปห้องถัดไป · Tab เพื่อสลับน้ำ/ไฟ · คลิกเลขครั้งก่อนเพื่อแก้ · ระบบบันทึกเองทุกครั้งที่พิมพ์ และเตือนเมื่อเลขติดลบหรือสูงผิดปกติ</div>`,
     after: () => document.querySelectorAll('#mForm [data-room]').forEach(mRow),
   };
