@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7.4">
+<link rel="stylesheet" href="app.css?v=7.7">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=7.4"></script>
-<script src="docs.js?v=7.4"></script>
-<script src="printer.js?v=7.4"></script>
+<script src="common.js?v=7.7"></script>
+<script src="docs.js?v=7.7"></script>
+<script src="printer.js?v=7.7"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -607,7 +607,7 @@ function billSheet(id) {
       ${b.rejectReason && b.status === 'รอชำระ' ? `<div class="badge b-bad" style="margin-top:6px">สลิปไม่ผ่าน: ${esc(b.rejectReason)}</div>` : ''}
       ${b.note ? `<div class="muted small">หมายเหตุ: ${esc(b.note)}</div>` : ''}</div>
     ${slip ? `<button class="btn blk" style="margin-bottom:8px" onclick="viewFile(${q(slip.fileId)})">ดูสลิป (${fmtDateTime(slip.at)})</button>` : ''}
-    <div class="row" style="margin-bottom:8px"><a class="btn" style="flex:1" target="_blank" href="${billUrl(b)}">${b.status === 'ชำระแล้ว' ? 'ใบเสร็จ' : 'ดูบิล'} / พิมพ์</a><button class="btn" style="flex:1" onclick="shareBill(${q(b.id)})">ส่ง LINE</button></div>
+    <div class="row" style="margin-bottom:8px"><button class="btn" style="flex:1" onclick="closeSheet();billA4(${q(b.id)})">${b.status === 'ชำระแล้ว' ? '🧾 ใบเสร็จ' : '🧾 ดูบิล'} / รูป / PDF</button><button class="btn" style="flex:1" onclick="shareBill(${q(b.id)})">ส่ง LINE</button></div>
     <button class="btn blk" style="margin-bottom:8px" onclick="rpSheet(${q(b.id)})">🧾 พิมพ์ใบเสร็จ 58 มม. (บลูทูธ)</button>
     <button class="btn blk" style="margin-bottom:8px" onclick="billA4(${q(b.id)})">🖨 ${b.status === 'ชำระแล้ว' ? 'ใบเสร็จรับเงิน' : 'ใบแจ้งหนี้'} A4 / PDF</button>
     ${b.status === 'รออนุมัติ' ? `<button class="btn pri blk" onclick="go('approve/${b.id}')">ตรวจสลิป</button>` : ''}
@@ -1247,7 +1247,7 @@ function dBills(page, first) {
   let cur = null;
   if (page === 'approve') { const want = UI.apId || first; cur = qd.find(b => b.id === want) || qd[0] || null; UI.apCur = cur && cur.id; }
   const mm = UI.billMonth, mb = D.bills.filter(b => b.kind === 'รายเดือน' && (mm === 'all' || b.month === mm)), billed = sumOf(mb, 'total'), got = sumOf(mb.filter(b => b.status === 'ชำระแล้ว'), 'paidAmount');
-  const act_ = b => b.status === 'ชำระแล้ว' ? `<a class="btn sm" target="_blank" href="${billUrl(b)}">🧾 ใบเสร็จ</a> <button class="btn sm" onclick="unpay(${q(b.id)})">↩ ยกเลิก</button>`
+  const act_ = b => b.status === 'ชำระแล้ว' ? `<button class="btn sm" onclick="billA4(${q(b.id)})">🧾 ใบเสร็จ</button> <button class="btn sm" onclick="unpay(${q(b.id)})">↩ ยกเลิก</button>`
     : b.status === 'รออนุมัติ' && !OWN() ? `<button class="btn sm pri" onclick="UI.apId=${q(b.id)};go('approve')">ตรวจสลิป</button> <button class="btn sm ok" onclick="paySheet(${q(b.id)})">💵</button>`
     : `<button class="btn sm ok" onclick="paySheet(${q(b.id)})">💵 บันทึกรับเงิน</button> <button class="btn sm" onclick="${isOverdue(b) ? 'nudge' : 'shareBill'}(${q(b.id)})">📤 ${isOverdue(b) ? 'ทวง' : 'ส่งบิล'} LINE</button> <button class="btn sm" title="แก้ไขบิล" onclick="go('editbill/${b.id}')">✏️</button>`;
   const monthSel = `<select style="font-size:14px;padding:7px 10px" onchange="UI.billMonth=this.value;render()"><option value="all" ${mm === 'all' ? 'selected' : ''}>ทุกเดือน</option>${months.map(m => `<option value="${m}" ${m === mm ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}</select>`;

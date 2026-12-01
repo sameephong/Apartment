@@ -57,7 +57,7 @@ function rpQR(text, size) {
 }
 async function rpReceipt(b, opt) {
   opt = opt || {};
-  const s = S(), W = RP.W, P = 6, F = "'Sarabun','Loma','Tahoma',sans-serif", paid = b.status === 'ชำระแล้ว';
+  const s = S(), EN = opt.lang === 'en', T = (th, en) => EN ? en : th, dt = v => EN ? dDateEn(v) : fmtDate(v), W = RP.W, P = 6, F = "'Sarabun','Loma','Tahoma',sans-serif", paid = b.status === 'ชำระแล้ว';
   try { if (document.fonts) await Promise.race([document.fonts.load('700 20px Sarabun'), new Promise(r => setTimeout(r, 1500))]); } catch (e) {}
   const qrOn = opt.qr != null ? opt.qr : (!paid && !!s.promptpay);
   const qr = qrOn && s.promptpay ? await rpQR(promptPayPayload(s.promptpay, +b.total), 232) : null;
@@ -70,33 +70,34 @@ async function rpReceipt(b, opt) {
   const line = dash => { y += 4; ops.push(['l', y, dash]); y += 8; };
   text(s.buildingName || s.apartmentName || '', 28, { bold: true, align: 'center' });
   if (s.address) text(s.address, 17, { align: 'center' });
-  if (s.lineTel1 || s.phone) text('โทร ' + (s.lineTel1 || s.phone), 17, { align: 'center' });
+  if (s.lineTel1 || s.phone) text(T('โทร ', 'Tel ') + (s.lineTel1 || s.phone), 17, { align: 'center' });
   line(true);
-  text(paid ? 'ใบเสร็จรับเงิน' : 'ใบแจ้งค่าเช่า', 25, { bold: true, align: 'center' });
-  row('เลขที่', paid && b.receiptNo ? b.receiptNo : b.no, 18);
-  row('วันที่', fmtDate(paid ? b.paidDate : (b.createdAt || '').slice(0, 10)), 18);
-  if (b.room) row('ห้อง', b.room, 22, true);
-  if (b.tenantName) row('ชื่อ', b.tenantName, 18);
-  row('รายการ', billTitle(b), 18);
+  text(paid ? T('ใบเสร็จรับเงิน', 'RECEIPT') : T('ใบแจ้งค่าเช่า', 'INVOICE'), 25, { bold: true, align: 'center' });
+  row(T('เลขที่', 'No.'), paid && b.receiptNo ? b.receiptNo : b.no, 18);
+  row(T('วันที่', 'Date'), dt(paid ? b.paidDate : (b.createdAt || '').slice(0, 10)), 18);
+  if (b.room) row(T('ห้อง', 'Room'), b.room, 22, true);
+  if (b.tenantName) row(T('ชื่อ', 'Name'), b.tenantName, 18);
+  row(T('รายการ', 'For'), EN ? dBillTitleEn(b) : billTitle(b), 18);
   line(true);
-  (b.items || []).forEach(i => row(i.l, money(i.a), 19));
+  (b.items || []).forEach(i => row(EN ? dItemEn(i.l) : i.l, money(i.a), 19));
   line(false);
-  row('รวมทั้งสิ้น', money(b.total) + ' บาท', 26, true);
+  row(T('รวมทั้งสิ้น', 'TOTAL'), money(b.total) + T(' บาท', ' THB'), 26, true);
   line(false);
-  if (paid) { row('ชำระโดย', b.payMethod || '-', 18); if (+b.received > +b.total) { row('รับเงิน', money(b.received), 18); row('เงินทอน', money(b.received - b.total), 18); } text('✓ ชำระเรียบร้อยแล้ว', 22, { bold: true, align: 'center' }); }
-  else if (b.dueDate) text('กรุณาชำระภายใน ' + fmtDate(b.dueDate), 19, { bold: true, align: 'center' });
-  if (qr) { y += 6; ops.push(['q', qr, (W - 232) / 2, y, 232]); y += 238; text('สแกนจ่าย พร้อมเพย์ ' + s.promptpay, 17, { align: 'center' }); text('ยอด ' + money(b.total) + ' บาท', 19, { bold: true, align: 'center' }); }
+  if (paid) { row(T('ชำระโดย', 'Paid by'), EN ? dPayEn(b.payMethod || '-') : b.payMethod || '-', 18); if (+b.received > +b.total) { row(T('รับเงิน', 'Received'), money(b.received), 18); row(T('เงินทอน', 'Change'), money(b.received - b.total), 18); } text(T('✓ ชำระเรียบร้อยแล้ว', '✓ PAID'), 22, { bold: true, align: 'center' }); }
+  else if (b.dueDate) text(T('กรุณาชำระภายใน ', 'Please pay by ') + dt(b.dueDate), 19, { bold: true, align: 'center' });
+  if (qr) { y += 6; ops.push(['q', qr, (W - 232) / 2, y, 232]); y += 238; text(T('สแกนจ่าย พร้อมเพย์ ', 'Scan to pay · PromptPay ') + s.promptpay, 17, { align: 'center' }); text(T('ยอด ', 'Amount ') + money(b.total) + T(' บาท', ' THB'), 19, { bold: true, align: 'center' }); }
   else if (!paid && s.bankInfo) text(s.bankInfo, 17, { align: 'center' });
-  const who = paid ? b.paidBy : b.createdBy; if (who) { y += 2; text((paid ? 'ผู้รับเงิน: ' : 'ออกบิลโดย: ') + who, 17, { align: 'center' }); }
-  y += 6; text('ขอบคุณครับ', 19, { align: 'center' });
+  const who = paid ? b.paidBy : b.createdBy; if (who) { y += 2; text((paid ? T('ผู้รับเงิน: ', 'Received by: ') : T('ออกบิลโดย: ', 'Issued by: ')) + who, 17, { align: 'center' }); }
+  y += 6; text(T('ขอบคุณครับ', 'Thank you'), 19, { align: 'center' });
   y += 14;
-  const cv = document.createElement('canvas'); cv.width = W; cv.height = Math.ceil(y); const g = cv.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, cv.height); g.fillStyle = '#000'; g.strokeStyle = '#000'; g.textBaseline = 'alphabetic';
+  const sc = opt.scale || 1, H = Math.ceil(y), cv = document.createElement('canvas'); cv.width = W * sc; cv.height = H * sc; const g = cv.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.scale(sc, sc); g.fillStyle = '#000'; g.strokeStyle = '#000'; g.textBaseline = 'alphabetic';
   ops.forEach(o => {
     if (o[0] === 't') { g.font = font(o[2], o[3]); g.textAlign = o[4]; g.fillText(o[1], o[4] === 'center' ? W / 2 : o[4] === 'right' ? W - P : P, o[5]); }
     else if (o[0] === 'l') { g.lineWidth = 2; g.setLineDash(o[2] ? [6, 5] : []); g.beginPath(); g.moveTo(P, o[1]); g.lineTo(W - P, o[1]); g.stroke(); g.setLineDash([]); }
     else if (o[0] === 'q') { g.imageSmoothingEnabled = false; g.drawImage(o[1], o[2], o[3], o[4], o[4]); }
   });
+  if (opt.hd) return cv; // รูปความละเอียดสูง (บันทึกรูป/แสดงผล) ไม่ต้องแปลงขาว-ดำ ตัวอักษรคมกว่า
   // ทำเป็นขาว-ดำล้วน (ภาพที่พิมพ์จะเหมือนพรีวิว)
   const id = g.getImageData(0, 0, W, cv.height), d = id.data;
   for (let i = 0; i < d.length; i += 4) { const v = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11 < 150 ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
@@ -107,9 +108,11 @@ async function rpReceipt(b, opt) {
 let RPB = null;
 async function rpSheet(id) {
   const b = billById(id); if (!b) return;
-  RPB = { id, qr: b.status !== 'ชำระแล้ว' && !!S().promptpay };
+  let lg = 'th'; try { lg = localStorage.getItem('rpLang') || 'th'; } catch (e) {}
+  RPB = { id, qr: b.status !== 'ชำระแล้ว' && !!S().promptpay, lang: lg };
   openSheet(`<h3>🧾 พิมพ์ใบเสร็จ 58 มม.</h3><div class="muted small">${b.room ? 'ห้อง ' + esc(b.room) + ' · ' : ''}${esc(b.tenantName || '')} · ${esc(billTitle(b))} · ${money(b.total)} บาท</div>
     <div id="rpSt" class="small" style="margin:8px 0"></div>
+    <div class="row" id="rpLg" style="gap:6px;margin:0 0 8px;align-items:center"><span style="font-size:15px">ภาษา</span><button class="btn sm${lg === 'th' ? ' pri' : ''}" data-lg="th" onclick="rpLang('th')">ไทย</button><button class="btn sm${lg === 'en' ? ' pri' : ''}" data-lg="en" onclick="rpLang('en')">English</button></div>
     ${S().promptpay ? `<label style="display:flex;gap:8px;align-items:center;margin:4px 0 8px;font-size:15px"><input type="checkbox" id="rpQr" ${RPB.qr ? 'checked' : ''} onchange="RPB.qr=this.checked;rpPreview()" style="width:20px;height:20px"> ใส่ QR พร้อมเพย์</label>` : '<div class="muted small" style="margin-bottom:8px">💡 ใส่เบอร์พร้อมเพย์ในหน้า ตั้งค่า › การรับเงิน เพื่อพิมพ์ QR</div>'}
     <div style="background:#e9edf3;border-radius:12px;padding:12px;text-align:center;max-height:46vh;overflow:auto"><div id="rpPv" class="muted">กำลังสร้างใบเสร็จ…</div></div>
     <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px"><button class="btn" onclick="rpPickPrinter()">🔗 ${RP.ch ? 'เปลี่ยนเครื่อง' : 'เชื่อมเครื่องพิมพ์'}</button><button class="btn" onclick="rpSave()">⬇️ บันทึกรูป</button><span class="sp"></span><button class="btn pri" id="rpGo" onclick="rpPrint()">🖨 พิมพ์ (บลูทูธ)</button></div>
@@ -117,9 +120,10 @@ async function rpSheet(id) {
     <div class="muted small" style="margin-top:6px">หน้าต่างพิมพ์: เลือกเครื่อง Y58 · ขนาดกระดาษ 58 มม. (หรือ 58×210) · ระยะขอบ “ไม่มี” · ไม่ต้องย่อ/ขยาย</div>`);
   rpStatus(); rpPreview();
 }
+function rpLang(l) { RPB.lang = l; try { localStorage.setItem('rpLang', l); } catch (e) {} document.querySelectorAll('#rpLg [data-lg]').forEach(b => b.classList.toggle('pri', b.dataset.lg === l)); rpPreview(); }
 async function rpPreview() {
-  const b = billById(RPB.id); const cv = await rpReceipt(b, { qr: RPB.qr }); RPB.cv = cv;
-  const box = $('#rpPv'); if (!box) return; box.className = ''; box.innerHTML = ''; cv.style.cssText = 'width:240px;max-width:100%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15)'; box.appendChild(cv); rpSysPrep(cv);
+  const b = billById(RPB.id); const cv = await rpReceipt(b, { qr: RPB.qr, lang: RPB.lang }), hd = await rpReceipt(b, { qr: RPB.qr, lang: RPB.lang, scale: 3, hd: true }); RPB.cv = cv; RPB.hd = hd;
+  const box = $('#rpPv'); if (!box) return; box.className = ''; box.innerHTML = ''; hd.style.cssText = 'width:240px;max-width:100%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.15)'; box.appendChild(hd); rpSysPrep(cv);
 }
 function rpStatus() {
   const el = $('#rpSt'); if (!el) return;
@@ -142,8 +146,9 @@ async function rpPrint() {
   finally { RP.busy = false; if (btn) { btn.disabled = false; btn.textContent = '🖨 พิมพ์ (บลูทูธ)'; } rpStatus(); }
 }
 function rpSave() {
-  if (!RPB || !RPB.cv) return; const b = billById(RPB.id), a = document.createElement('a');
-  a.href = RPB.cv.toDataURL('image/png'); a.download = 'ใบเสร็จ_' + (b.room || '') + '_' + (b.receiptNo || b.no) + '.png'; document.body.appendChild(a); a.click(); a.remove();
+  const cv = RPB && (RPB.hd || RPB.cv); if (!cv) return; const b = billById(RPB.id);
+  const name = (b.status === 'ชำระแล้ว' ? 'Receipt-' : 'Invoice-') + (b.room ? b.room + '-' : '') + (b.status === 'ชำระแล้ว' && b.receiptNo ? b.receiptNo : b.no) + '.png';
+  cv.toBlob(blob => imgSaveView(blob, name), 'image/png');
 }
 
 // ---------- พิมพ์ผ่านหน้าต่างพิมพ์ของเครื่อง (USB / เครื่องที่ติดตั้งไดรเวอร์) · จัดหน้ากระดาษกว้าง 58 มม. ----------

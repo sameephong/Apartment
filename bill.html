@@ -14,8 +14,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=7.4"></script>
-<script src="docs.js?v=7.4"></script>
+<script src="common.js?v=7.7"></script>
+<script src="docs.js?v=7.7"></script>
 <style>
 body{margin:0;background:#eef0f3;font-family:'Sarabun',system-ui,sans-serif;color:#1f2933}
 .paper{max-width:520px;margin:16px auto;background:#fff;border-radius:14px;padding:24px 22px;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -38,13 +38,13 @@ tr.total td{font-weight:700;font-size:19px;border-bottom:0;padding-top:12px}
 .demo-bar{background:#fff7d6;color:#7a5b00;font-size:13px;text-align:center;padding:5px 10px}
 .words{font-size:14px;margin-top:4px}.sig{display:flex;justify-content:space-around;gap:16px;margin-top:46px;text-align:center;font-size:14px;line-height:2}.sig>div{flex:1}
 @page{size:A4;margin:14mm 16mm}
-@media print{body{background:#fff}.paper{box-shadow:none;margin:0 auto;max-width:none;padding:0}.btns,.demo-bar{display:none}.stamp{top:70px;right:0}}
+@media print{.btns{display:none!important}body{background:#fff}.paper{box-shadow:none;margin:0 auto;max-width:none;padding:0}.btns,.demo-bar{display:none}.stamp{top:70px;right:0}}
 </style>
 </head>
 <body>
 <div id="demo"></div>
 <div class="paper" id="p"><p class="muted">กำลังโหลด…</p></div>
-<div class="btns" id="btns"><button class="btn" onclick="print()">พิมพ์ / บันทึก PDF</button> <button class="btn" id="lgBtn" onclick="swLang()">English</button></div>
+<div class="btns" id="btns"><button class="btn" id="bkBtn" style="display:none" onclick="history.back()">← กลับ</button> <button class="btn" id="imgBtn" onclick="billImg()">🖼 บันทึกรูป</button> <button class="btn" onclick="print()">พิมพ์ / บันทึก PDF</button> <button class="btn" id="lgBtn" onclick="swLang()">English</button></div>
 <script>
 document.getElementById('demo').innerHTML = demoBanner();
 if (IS_DEMO) document.getElementById('btns').innerHTML = '<span style="color:#6b7280;font-size:13px">ปุ่มพิมพ์ / บันทึก PDF ใช้ได้เมื่อติดตั้งระบบจริง</span>';
@@ -57,6 +57,19 @@ const tL = b => !EN ? billTitle(b) : b.kind === 'รายเดือน' ? 'Mo
 const mL = m => !EN ? m : ({ 'โอน/พร้อมเพย์': 'Transfer / PromptPay', 'เงินสด': 'Cash', 'หักเงินมัดจำ': 'Deducted from deposit' })[m] || m;
 if (EN) { document.documentElement.lang = 'en'; const bb = document.querySelector('#btns .btn'); if (bb) bb.textContent = L.print; }
 { const lb = document.getElementById('lgBtn'); if (lb) lb.textContent = L.other; }
+if (history.length > 1) { const bk = document.getElementById('bkBtn'); if (bk) { bk.style.display = ''; if (EN) bk.textContent = '← Back'; } }
+{ const ib = document.getElementById('imgBtn'); if (ib && EN) ib.textContent = '🖼 Save image'; }
+async function billImg() {
+  const el = document.getElementById('p'), b = document.getElementById('imgBtn'), t0 = b.textContent; b.disabled = true; b.textContent = EN ? 'Creating…' : 'กำลังสร้างรูป…';
+  try {
+    if (!window.html2canvas) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const c = await window.html2canvas(el, { scale: 3, backgroundColor: '#ffffff', useCORS: true, logging: false });
+    const blob = await new Promise(r => c.toBlob(r, 'image/png')), name = (document.title || 'bill').replace(/[^\x20-\x7e]/g, ' ').replace(/[\\/:*?"<>|·]/g, ' ').trim().replace(/\s+/g, '-') || 'bill';
+    const fn = (/RC-/.test(name) ? 'Receipt-' : 'Invoice-') + name.replace(/^-+/, '') + '.png', file = typeof File === 'function' ? new File([blob], fn, { type: 'image/png' }) : null;
+    docPdfReady(blob, file, fn, 1, EN ? 'Image' : 'รูป');
+  } catch (e) { alert(e.message); } finally { b.disabled = false; b.textContent = t0; }
+}
 function swLang() { const u = new URL(location.href); if (EN) u.searchParams.delete('lang'); else u.searchParams.set('lang', 'en'); location.replace(u.href); }
 (async function () {
   const p = document.getElementById('p'), token = new URLSearchParams(location.search).get('t');

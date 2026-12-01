@@ -196,7 +196,7 @@ window.addEventListener('resize', () => document.querySelectorAll('.dovin,#docBo
 function docShow(d, bar) {
   docClose();
   const ov = document.createElement('div'); ov.className = 'dov'; ov.id = 'docOv';
-  ov.innerHTML = `<div class="dovbar"><b>${dEsc(d.kind === 'book' ? DOCL[d.lang].bookT : DOCL[d.lang].lease)} · ${dEsc(d.no || '')}</b>${bar || ''}<button class="btn sm pri" onclick="docSavePdf()">💾 บันทึก PDF</button><button class="btn sm" onclick="docPrint()">🖨 พิมพ์</button><button class="btn sm" onclick="docClose()">✕ ปิด</button></div><div class="dovin"></div>`;
+  ov.innerHTML = `<div class="dovbar"><b>${dEsc(d.kind === 'book' ? DOCL[d.lang].bookT : DOCL[d.lang].lease)} · ${dEsc(d.no || '')}</b>${bar || ''}<button class="btn sm pri" onclick="docSavePdf()">💾 บันทึก PDF</button><button class="btn sm" onclick="docSaveImg()">🖼 บันทึกรูป</button><button class="btn sm" onclick="docPrint()">🖨 พิมพ์</button><button class="btn sm" onclick="docClose()">✕ ปิด</button></div><div class="dovin"></div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden'; document.body.classList.add('docprint'); // เปิดเอกสารอยู่ = พิมพ์เฉพาะเอกสาร
   return docRender(ov.querySelector('.dovin'), d);
 }
@@ -235,14 +235,39 @@ async function docSavePdf(box, name) {
     msg.remove(); docPdfReady(blob, file, name, pages.length);
   } catch (e) { pages.forEach((p, i) => { p.style.zoom = zs[i]; }); msg.remove(); (window.uiAlert || alert)('สร้าง PDF ไม่สำเร็จ: ' + e.message + '\nลองใช้ปุ่ม 🖨 พิมพ์ แทนได้'); }
 }
+// บันทึกเอกสารเป็นรูป PNG (หลายหน้า = ต่อกันเป็นรูปเดียว)
+async function docSaveImg(box, name) {
+  box = box || document.querySelector('#docOv .dovin') || document.getElementById('docBox'); if (!box) return;
+  const t = document.querySelector('#docOv .dovbar b'); name = name || (t ? t.textContent : document.title) || '';
+  const pre = /สัญญา|Lease/.test(name) ? 'Contract' : /จอง|Booking/.test(name) ? 'Booking' : /ใบเสร็จ|Receipt/.test(name) ? 'Receipt' : /ใบแจ้งหนี้|Invoice/.test(name) ? 'Invoice' : 'Document';
+  name = pre + '-' + (name.replace(/[^\x20-\x7e]/g, ' ').replace(/[\\/:*?"<>|·]/g, ' ').trim().replace(/\s+/g, '-') || 'file') + '.png';
+  const msg = document.createElement('div'); msg.className = 'dpdfmsg'; msg.textContent = 'กำลังสร้างรูป…'; document.body.appendChild(msg);
+  const pages = Array.from(box.querySelectorAll('.dpage')), els = pages.length ? pages : [box], zs = els.map(p => p.style.zoom);
+  try {
+    if (!window.html2canvas) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    els.forEach(p => { p.style.zoom = ''; });
+    const cs = [];
+    for (const el of els) cs.push(await window.html2canvas(el, { scale: 3, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: 1000,
+      onclone: doc => { doc.querySelectorAll('.dpage').forEach(p => { p.style.zoom = ''; p.style.boxShadow = 'none'; p.style.margin = '0'; }); } }));
+    els.forEach((p, i) => { p.style.zoom = zs[i]; });
+    const W = Math.max(...cs.map(c => c.width)), H = cs.reduce((a, c) => a + c.height, 0) + (cs.length - 1) * 20, out = document.createElement('canvas');
+    out.width = W; out.height = H; const g = out.getContext('2d'); g.fillStyle = '#e5e7eb'; g.fillRect(0, 0, W, H);
+    let y = 0; cs.forEach(c => { g.drawImage(c, 0, y); y += c.height + 20; });
+    const blob = await new Promise(r => out.toBlob(r, 'image/png')), file = typeof File === 'function' ? new File([blob], name, { type: 'image/png' }) : null;
+    msg.remove(); docPdfReady(blob, file, name, cs.length, 'รูป');
+  } catch (e) { els.forEach((p, i) => { p.style.zoom = zs[i]; }); msg.remove(); (window.uiAlert || alert)('สร้างรูปไม่สำเร็จ: ' + e.message); }
+}
 // หน้าต่างเลือกวิธีบันทึก (ทุกปุ่มเป็นการแตะจริง → iPhone/แอปที่ติดตั้งบนหน้าจอโฮมยอมให้แชร์/ดาวน์โหลด)
-function docPdfReady(blob, file, name, n) {
+function docPdfReady(blob, file, name, n, kind) {
+  kind = kind || 'PDF';
+  if (kind !== 'PDF' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) return imgSaveView(blob, name, typeof window.docPdfKeep === 'function' ? window.docPdfKeep() : null); // รูปบนมือถือ: กดค้างบันทึก ไม่เด้งไปแอปอื่น
   const url = URL.createObjectURL(blob), canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
   const keep = typeof window.docPdfKeep === 'function' ? window.docPdfKeep() : null; // admin: เก็บเข้าแฟ้มห้อง
   const w = document.createElement('div'); w.className = 'dpdfdlg';
-  w.innerHTML = `<div><b style="font-size:17px">📄 PDF พร้อมแล้ว (${n} หน้า)</b><div style="color:#666;font-size:13px;margin:2px 0 12px">${dEsc(name)}</div>
-    ${canShare ? '<button class="btn pri blk" data-a="share">📤 แชร์ / บันทึกลงเครื่อง</button><div style="color:#666;font-size:12.5px;margin:4px 0 8px">iPhone: เลือก “บันทึกไปยังไฟล์” หรือส่ง LINE ได้เลย</div>' : ''}
-    <a class="btn ${canShare ? '' : 'pri'} blk" data-a="dl" href="${url}" download="${dEsc(name)}">⬇️ ${canShare ? 'เปิด / ดาวน์โหลด' : 'ดาวน์โหลด PDF'}</a>
+  w.innerHTML = `<div><b style="font-size:17px">${kind === 'PDF' ? '📄' : '🖼'} ${kind} พร้อมแล้ว${n > 1 ? ' (' + n + ' หน้า)' : ''}</b><div style="color:#666;font-size:13px;margin:2px 0 12px">${dEsc(name)}</div>
+    ${canShare ? `<button class="btn pri blk" data-a="share">📤 แชร์ / บันทึกลงเครื่อง</button><div style="color:#666;font-size:12.5px;margin:4px 0 8px">${kind === 'PDF' ? 'iPhone: เลือก “บันทึกไปยังไฟล์” หรือส่ง LINE ได้เลย' : 'iPhone: เลือก “บันทึกภาพ” เพื่อเก็บในรูปภาพ หรือส่ง LINE ได้เลย'}</div>` : ''}
+    <a class="btn ${canShare ? '' : 'pri'} blk" data-a="dl" href="${url}" download="${dEsc(name)}">⬇️ ${canShare ? 'เปิด / ดาวน์โหลด' : 'ดาวน์โหลด' + (kind === 'PDF' ? ' PDF' : 'รูป')}</a>
     ${keep ? `<button class="btn blk" data-a="keep" style="margin-top:8px">📁 เก็บเข้าแฟ้มห้อง ${dEsc(keep.room)} (Google Drive)</button>` : ''}
     <button class="btn blk" data-a="x" style="margin-top:8px">ปิด</button></div>`;
   document.body.appendChild(w);
@@ -256,7 +281,46 @@ function docPdfReady(blob, file, name, n) {
     else close();
   });
 }
+// บันทึกรูป: มือถือ = แสดงรูปเต็มจอ ให้กดค้าง → "บันทึกลงในรูปภาพ" (ไม่เปิดแชร์/ไม่เด้งไป Instagram) · คอม = ดาวน์โหลดไฟล์
+function imgSaveView(blob, name, keep) {
+  const url = URL.createObjectURL(blob), mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent), en = document.documentElement.lang === 'en' || /[?&]lang=en/.test(location.search);
+  if (!mobile) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return; }
+  if (!document.getElementById('imgsvCss')) { const st = document.createElement('style'); st.id = 'imgsvCss'; st.textContent = '.imgsv{position:fixed;inset:0;z-index:9800;background:#111827;display:flex;flex-direction:column;font-family:inherit}.imgsv-bar{display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 10px;color:#fff;font-size:15px}.imgsv-bar b{flex:1}.imgsv-x{background:#374151;color:#fff;border:0;border-radius:10px;font-size:18px;width:40px;height:40px}.imgsv-in{flex:1;overflow:auto;padding:8px 12px;text-align:center;-webkit-overflow-scrolling:touch}.imgsv-in img{max-width:100%;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}.imgsv-ft{padding:10px 14px max(12px,env(safe-area-inset-bottom))}.imgsv-ft button{width:100%;padding:12px;border-radius:10px;border:0;font-size:15px;background:#fff}'; document.head.appendChild(st); }
+  const w = document.createElement('div'); w.className = 'imgsv';
+  w.innerHTML = `<div class="imgsv-bar"><b>${en ? 'Press and hold the image → “Save to Photos”' : 'กดค้างที่รูป → เลือก “บันทึกลงในรูปภาพ”'}</b><button class="imgsv-x" data-a="x">✕</button></div>
+    <div class="imgsv-in"><img src="${url}" alt="${dEsc(name)}"></div>${keep ? `<div class="imgsv-ft"><button data-a="keep">📁 เก็บเข้าแฟ้มห้อง ${dEsc(keep.room)}</button></div>` : ''}`;
+  document.body.appendChild(w);
+  w.addEventListener('click', e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    if (b.dataset.a === 'x') { w.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); return; }
+    b.disabled = true; b.textContent = 'กำลังอัปโหลด…'; const r = new FileReader();
+    r.onload = () => keep.save(r.result, name).then(() => { b.textContent = '✓ เก็บแล้ว · ดูได้ที่หน้าห้อง › เอกสาร'; }).catch(err => { b.disabled = false; b.textContent = '📁 ลองอีกครั้ง'; alert(err.message); }); r.readAsDataURL(blob);
+  });
+}
 function dlBlob(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+// แปลรายการในบิลเป็นภาษาอังกฤษ (ใช้กับใบเสร็จ A4 และ 58 มม.)
+const DMON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function dYearEn(y) { if (!y) return ''; y = +y; return String(y < 100 ? y + 2500 - 543 : y > 2400 ? y - 543 : y); }
+function dItemEn(t) {
+  t = String(t || ''); if (!/[฀-๿]/.test(t)) return t;
+  const AB = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'], FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
+  const esc = x => x.replace(/\./g, '\\.');
+  FULL.concat(AB).forEach((m, i) => { t = t.replace(new RegExp(esc(m) + '\\s*(\\d{2,4})?', 'g'), (_, y) => DMON_EN[i % 12] + (y ? ' ' + dYearEn(y) : '')); });
+  const W = [['หักค่าเช่าที่จ่ายเกินตอนเข้า', 'Less: rent overpaid at move-in'], ['หักค่าเช่าล่วงหน้า (จ่ายไว้ตอนเข้า)', 'Less: advance rent (paid at move-in)'], ['คืนค่าเช่าล่วงหน้าที่ยังไม่ได้ใช้', 'Refund of unused advance rent'],
+    ['มัดจำกุญแจ (คืนเมื่อคืนกุญแจ)', 'Key deposit (refundable)'], ['คืนมัดจำกุญแจ', 'Key deposit refund'], ['คืนเงินประกัน', 'Security deposit refund'], ['หักไว้', 'withheld'], ['ค่าทำความสะอาด/ความเสียหาย', 'Cleaning / damage'],
+    ['ค่าเช่าล่วงหน้า', 'Advance rent'], ['ค่าเช่าห้อง', 'Room rent'], ['ค่าเช่า', 'Rent'], ['ค่าน้ำประปา', 'Water'], ['ค่าน้ำ', 'Water'], ['ค่าไฟฟ้า', 'Electricity'], ['ค่าไฟ', 'Electricity'], ['ค่าส่วนกลาง', 'Common fee'],
+    ['ค่าคีย์การ์ด', 'Key card fee'], ['เงินประกัน', 'Security deposit'], ['ค่าประกัน', 'Security deposit'], ['ค่าปรับ', 'Late fee'], ['ค่าอินเทอร์เน็ต', 'Internet'], ['ค่าเน็ต', 'Internet'], ['ค่าจอดรถ', 'Parking'],
+    ['ค่าทำความสะอาด', 'Cleaning fee'], ['ค่าซ่อม', 'Repair'], ['ซ่อมหนัก', 'Major repair'], ['ส่วนลด', 'Discount'], ['ยอดค้าง', 'Outstanding'], ['บิลเดือน', 'Bill'], ['บิลแรกเข้าอยู่', 'Move-in bill'], ['บิลย้ายออก', 'Move-out bill'],
+    ['เหมาจ่าย', 'flat rate'], ['ขั้นต่ำ', 'minimum'], ['หน่วย', 'units'], ['เดือน', 'month(s)'], ['วัน', 'days'], ['อื่นๆ', 'Other'], ['ถึง', 'to']];
+  W.forEach(([a, b]) => { t = t.split(a).join(b); });
+  return t.replace(/\s{2,}/g, ' ').trim();
+}
+function dBillTitleEn(x) {
+  if (x.title) return dItemEn(x.title);
+  return x.kind === 'รายเดือน' && x.month ? 'Monthly bill ' + DMON_EN[+x.month.slice(5, 7) - 1] + ' ' + x.month.slice(0, 4) : ({ 'พิเศษ': 'Extra charge', 'แรกเข้า': 'Move-in', 'ย้ายออก': 'Move-out' })[x.kind] || x.kind || '';
+}
+function dPayEn(m) { return ({ 'โอน/พร้อมเพย์': 'Bank transfer / PromptPay', 'เงินสด': 'Cash', 'หักเงินมัดจำ': 'Deducted from deposit', 'โอน': 'Bank transfer', 'พร้อมเพย์': 'PromptPay' })[m] || dItemEn(m); }
+function dDateEn(v) { v = String(v || '').slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(v) ? (+v.slice(8)) + ' ' + DMON_EN[+v.slice(5, 7) - 1] + ' ' + v.slice(0, 4) : '-'; }
 // ใบแจ้งหนี้ / ใบเสร็จรับเงิน A4 (บิลทุกแบบ รวมบิลค่าใช้จ่ายเพิ่มเติมที่ออกให้ใครก็ได้)
 function docInvoice(d) {
   const x = d.bill, b = d.b || {}, paid = x.status === 'ชำระแล้ว', EN = d.lang === 'en', n2 = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -264,7 +328,7 @@ function docInvoice(d) {
     : { rc: 'ใบเสร็จรับเงิน', inv: 'ใบแจ้งหนี้', no: 'เลขที่', room: 'ห้อง', ten: 'ผู้เช่า', item: 'รายการ', desc: 'รายการ', paidOn: 'วันที่ชำระ', due: 'ครบกำหนด', issuedOn: 'วันที่ออก', ref: 'อ้างอิงใบแจ้งหนี้', by: 'ชำระโดย', amt: 'จำนวนเงิน (บาท)', total: 'รวมทั้งสิ้น', baht: 'บาท', paidS: 'ชำระแล้ว', idc: 'เลขบัตร / พาสปอร์ต', issued: 'ออกบิลโดย', recv: 'ผู้รับเงิน', words: 'จำนวนเงิน (ตัวอักษร)', sign: 'ลงชื่อ', date: 'วันที่', tel: 'โทร', note: 'หมายเหตุ', pay: 'ช่องทางชำระเงิน' };
   const MEN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], dt = v => { v = String(v || '').slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(v)) return '-'; return EN ? (+v.slice(8)) + ' ' + MEN[+v.slice(5, 7) - 1] + ' ' + v.slice(0, 4) : dDate(v, 'th'); };
   const kindL = EN ? (x.kind === 'รายเดือน' && x.month ? 'Monthly bill ' + MEN[+x.month.slice(5, 7) - 1] + ' ' + x.month.slice(0, 4) : ({ 'พิเศษ': 'Extra charge', 'แรกเข้า': 'Move-in', 'ย้ายออก': 'Move-out' })[x.kind] || x.kind || '') : (x.kind === 'รายเดือน' && x.month ? 'ค่าเช่าเดือน ' + DTH_M[+x.month.slice(5, 7) - 1] + ' ' + (+x.month.slice(0, 4) + 543) : x.kind === 'แรกเข้า' ? 'บิลแรกเข้าอยู่' : x.kind === 'ย้ายออก' ? 'บิลย้ายออก' : x.kind || '');
-  const mL = m => !EN ? m : ({ 'โอน/พร้อมเพย์': 'Bank transfer / PromptPay', 'เงินสด': 'Cash', 'หักเงินมัดจำ': 'Deducted from deposit' })[m] || m;
+  const mL = m => !EN ? m : dPayEn(m);
   const words = EN ? (w => w.charAt(0).toUpperCase() + w.slice(1) + ' only')(dWordsEn(x.total)) : dBahtText(x.total);
   const row = (k, v) => v ? `<div><span style="color:#555">${k}</span> ${v}</div>` : '';
   const dots = '....................................';
@@ -275,9 +339,9 @@ function docInvoice(d) {
     ${paid ? `<span style="position:absolute;right:0;top:64px;border:3px solid #15803d;color:#15803d;font-weight:700;font-size:20px;border-radius:8px;padding:2px 12px;transform:rotate(-10deg);background:rgba(255,255,255,.85)">${L.paidS}</span>` : ''}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px;font-size:14px;line-height:1.7">
       <div>${row(L.ten, dEsc(x.tenantName || '-'))}${row(L.room, x.room ? '<b>' + dEsc(x.room) + '</b>' : '')}${row(L.idc, dEsc(d.idCard || ''))}</div>
-      <div>${row(L.desc, dEsc(x.title || kindL))}${row(paid ? L.paidOn : L.due, dEsc(dt(paid ? x.paidDate : x.dueDate)))}${paid ? row(L.ref, dEsc(x.no)) : row(L.issuedOn, dEsc(dt(x.createdAt)))}${paid ? row(L.by, dEsc(mL(x.payMethod || '-'))) : ''}${row(L.issued, dEsc(x.createdBy || ''))}</div></div>
+      <div>${row(L.desc, dEsc(x.title ? (EN ? dItemEn(x.title) : x.title) : kindL))}${row(paid ? L.paidOn : L.due, dEsc(dt(paid ? x.paidDate : x.dueDate)))}${paid ? row(L.ref, dEsc(x.no)) : row(L.issuedOn, dEsc(dt(x.createdAt)))}${paid ? row(L.by, dEsc(mL(x.payMethod || '-'))) : ''}${row(L.issued, dEsc(x.createdBy || ''))}</div></div>
     <table style="width:100%;border-collapse:collapse;margin-top:14px"><tr><th style="text-align:left;font-size:12.5px;border-bottom:1px solid #bbb;padding:7px 0">${L.item}</th><th style="text-align:right;font-size:12.5px;border-bottom:1px solid #bbb;padding:7px 0">${L.amt}</th></tr>
-      ${(x.items || []).map(i => `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb">${dEsc(i.l)}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right">${n2(i.a)}</td></tr>`).join('')}
+      ${(x.items || []).map(i => `<tr><td style="padding:8px 0;border-bottom:1px solid #e5e7eb">${dEsc(EN ? dItemEn(i.l) : i.l)}</td><td style="padding:8px 0;border-bottom:1px solid #e5e7eb;text-align:right">${n2(i.a)}</td></tr>`).join('')}
       <tr><td style="padding-top:12px;font-weight:700;font-size:19px">${L.total}</td><td style="padding-top:12px;font-weight:700;font-size:19px;text-align:right">${n2(x.total)} ${L.baht}</td></tr></table>
     <div style="font-size:13.5px;margin-top:2px">${L.words} <b>${dEsc(words)}</b></div>
     ${x.note ? `<p style="color:#444;margin:10px 0 0">${L.note}: ${dEsc(x.note)}</p>` : ''}
