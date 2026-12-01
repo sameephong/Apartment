@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '7.4';
+const APP_VER = '7.8';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -236,7 +236,7 @@ const ADMIN_API = {
   saveMeters: api_saveMeters, previewBills: api_previewBills, generateBills: api_generateBills,
   createBill: api_createBill, updateBill: api_updateBill, deleteBill: api_deleteBill,
   approveSlip: api_approveSlip, rejectSlip: api_rejectSlip, receiveCash: api_receiveCash, recordPayment: api_recordPayment, unpay: api_unpay,
-  fileImage: api_fileImage, saveRepair: api_saveRepair, createRepair: api_createRepair, deleteRepairs: api_deleteRepairs, clearRepairs: api_clearRepairs,
+  fileImage: api_fileImage, saveRepair: api_saveRepair, createRepair: api_createRepair, deleteRepairs: api_deleteRepairs, clearRepairs: api_clearRepairs, shiftBillMonth: api_shiftBillMonth,
   uploadDoc: api_uploadDoc, deleteDoc: api_deleteDoc, updateDoc: api_updateDoc,
   postNews: api_postNews, deleteNews: api_deleteNews,
   saveSettings: api_saveSettings, testLine: api_testLine,
@@ -290,7 +290,7 @@ function guard_(key, max) {
 
 /* ---------- ผู้ใช้ระบบ: แต่ละคนมีชื่อ + PIN 6 หลักของตัวเอง → ระบบรู้ว่าใครทำรายการ ---------- */
 let ACTOR = null; // ผู้ใช้ที่ทำคำสั่งนี้ { id, name, role }
-const OWNER_ONLY = { maintenance: 1, saveSettings: 1, clearData: 1, resetRoom: 1, deleteRoom: 1, deleteBill: 1, unpay: 1, saveExpense: 1, deleteExpense: 1, addExpenseFile: 1, removeExpenseFile: 1,
+const OWNER_ONLY = { shiftBillMonth: 1, maintenance: 1, saveSettings: 1, clearData: 1, resetRoom: 1, deleteRoom: 1, deleteBill: 1, unpay: 1, saveExpense: 1, deleteExpense: 1, addExpenseFile: 1, removeExpenseFile: 1,
   saveUser: 1, setUserPin: 1, repairRoomsFrom: 1, clearChatLog: 1, setupRichMenu: 1, unlinkLine: 1, testLine: 1, auditLog: 1 };
 function actorName_() { return ACTOR ? ACTOR.name : ''; }
 function users_() { return readAll_('Users').filter(u => u.id); }
@@ -703,6 +703,44 @@ function api_generateBills(req) {
     }
   });
   return { result: { created: fresh.length, updated: c.list.length - fresh.length, missing: c.missing, skipped: c.skipped } };
+}
+
+/** ย้ายบิลรายเดือนที่ออกผิดเดือน (จดมิเตอร์ผิดหน้า) ไปเป็นเดือนก่อนหน้า
+ *  แบบเก็บล่วงหน้า: บิลเดือน M ใช้เลขมิเตอร์หน้า M-1 → ย้ายเลขมิเตอร์ M-1 → M-2 และเปลี่ยนบิลเป็นเดือน M-1 (ยอดเงิน/การชำระ/เลขที่ เหมือนเดิม) */
+function api_shiftBillMonth(req) {
+  const month = String(req.month || ''); if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('เดือนไม่ถูกต้อง');
+  const s = getSettings_(), adv = s.billMode === 'advance', to = addMonths_(month + '-01', -1).slice(0, 7);
+  const dm = adv ? to : month, tm = addMonths_(dm + '-01', -1).slice(0, 7); // เดือนของเลขมิเตอร์: เดิม → ใหม่
+  const want = Array.isArray(req.rooms) ? new Set(req.rooms.map(String)) : null;
+  const all = bills_(), meters = readAll_('Meters'), done = [], skipped = [];
+  const list = all.filter(b => b.kind === KIND.MONTH && b.month === month && (!want || want.has(String(b.room))));
+  list.forEach(b => {
+    if (all.some(x => x.kind === KIND.MONTH && x.month === to && x.tenantId === b.tenantId)) { skipped.push(b.room + ' (มีบิล ' + monthLabel_(to) + ' อยู่แล้ว)'); return; }
+    const rec = meterOf_(meters, dm, b.room), tgt = meterOf_(meters, tm, b.room);
+    if (rec && tgt && (tgt.waterCur !== '' || tgt.elecCur !== '')) { skipped.push(b.room + ' (หน้ามิเตอร์ ' + monthLabel_(tm) + ' มีเลขแล้ว)'); return; }
+    if (req.dry) { done.push(b.room); return; }
+    if (rec) {
+      const o = Object.assign({ waterPrev: '', waterCur: '', elecPrev: '', elecCur: '' }, tgt || {}, { month: tm, room: String(b.room), updatedAt: now_() });
+      ['waterCur', 'elecCur', 'readDate'].forEach(k => { o[k] = rec[k] != null ? rec[k] : ''; });
+      ['waterPrev', 'elecPrev'].forEach(k => { if (o[k] === '' || o[k] == null) o[k] = rec[k] != null ? rec[k] : ''; });
+      if (!o.prevReset) o.prevReset = rec.prevReset || '';
+      delete o._dups; delete o._row;
+      const rows = [rec._row].concat(rec._dups || []);
+      if (tgt) { writeRow_('Meters', o, tgt._row); (tgt._dups || []).forEach(r => rows.push(r)); } else writeRow_('Meters', o);
+      rows.sort((a, c) => c - a).forEach(r => sheet_('Meters').deleteRow(r)); dropCache_('Meters');
+      const fresh = readAll_('Meters'); meters.length = 0; fresh.forEach(m => meters.push(m));
+    }
+    const oldR = monthLabel_(month), newR = monthLabel_(to), oldU = monthLabel_(dm), newU = monthLabel_(tm);
+    b.items = (b.items || []).map(i => {
+      const x = Object.assign({}, i);
+      if (x.k === 'rent') x.l = String(x.l).split(oldR).join(newR);
+      else if (x.k === 'water' || x.k === 'elec') x.l = String(x.l).split(oldU).join(newU);
+      return x;
+    });
+    b.month = to; b.dueDate = dueDate_(to, s.dueDay);
+    writeBill_(b); done.push(b.room);
+  });
+  return { result: { moved: done, skipped, to } };
 }
 
 /* ============================ บิลพิเศษ / แก้ไขบิล ============================ */

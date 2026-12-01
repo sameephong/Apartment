@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7.7">
+<link rel="stylesheet" href="app.css?v=7.8">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=7.7"></script>
-<script src="docs.js?v=7.7"></script>
-<script src="printer.js?v=7.7"></script>
+<script src="common.js?v=7.8"></script>
+<script src="docs.js?v=7.8"></script>
+<script src="printer.js?v=7.8"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -109,6 +109,13 @@ const BADV = () => (S().billMode || '') === 'advance';
 // เดือนของบิลที่ใช้เลขมิเตอร์เดือน m (แบบเก็บล่วงหน้า: เลข พ.ย. → บิล ธ.ค.)
 const billMonthOf = m => BADV() ? addMonthStr(m, 1) : m;
 const billIssuedFor = m => D.bills.some(b => b.kind === 'รายเดือน' && b.month === billMonthOf(m));
+// หน้าจดมิเตอร์เรียกตาม "บิลเดือน" (แบบล่วงหน้า: จดเลขต้น ธ.ค. → หน้า "บิล ธ.ค." ข้อมูลเก็บเป็นหน่วยที่ใช้ พ.ย.)
+function meterDefMonth() { const cm = curMonth(); if (!BADV()) return cm; const pm = addMonthStr(cm, -1), need = meterRooms(pm).length, got = D.bills.filter(b => b.kind === 'รายเดือน' && b.month === cm).length; return need && got >= need ? cm : pm; }
+const meterTitle = m => BADV() ? 'บิล ' + fmtMonth(billMonthOf(m)) : fmtMonth(m);
+const meterTitleS = m => BADV() ? 'บิล ' + fmtMonthS(billMonthOf(m)) : fmtMonthS(m);
+const meterHint = m => BADV() ? `📅 จดเลขวันที่ 1 ${fmtMonthS(billMonthOf(m))} (หรือสิ้นเดือน ${fmtMonthS(m)}) → ออกบิล ${fmtMonthS(billMonthOf(m))} = ค่าเช่า ${fmtMonthS(billMonthOf(m))} + น้ำไฟที่ใช้ ${fmtMonthS(m)}` : '';
+function mPick(m, st) { return `${BADV() ? '<span class="muted small" style="white-space:nowrap">บิลเดือน</span>' : ''}<input type="month" value="${billMonthOf(m)}"${st ? ' style="' + st + '"' : ''} onchange="flushMeters().then(()=>go('meters/'+(BADV()?addMonthStr(this.value,-1):this.value)))">`; }
+function mHintCard(m) { const h = meterHint(m); return h ? `<div class="card" style="background:#eef4ff;border:0;font-size:14px;padding:10px 12px;margin-bottom:10px">${h}</div>` : ''; }
 function meterAllRooms(month) { const occ = {}; meterRooms(month).forEach(t => { occ[t.room] = t; }); return D.rooms.slice().sort((a, b) => a.room.localeCompare(b.room, undefined, { numeric: true })).map(r => occ[r.room] || { room: r.room, name: '', vacant: true }); }
 // เลขมิเตอร์ตั้งต้นวันเข้า: ถ้าจดเตรียมไว้ในเดือนนั้นแล้วใช้เลขนั้น ไม่งั้นใช้เลขครั้งก่อน
 function startReading(room, month) { const p = prevReading(room, month), rec = meterRec(month, room) || {}; return { water: rec.waterCur !== '' && rec.waterCur != null ? rec.waterCur : p.water, elec: rec.elecCur !== '' && rec.elecCur != null ? rec.elecCur : p.elec }; }
@@ -214,7 +221,7 @@ VIEWS.home = () => {
   const review = D.bills.filter(b => b.status === 'รออนุมัติ'), over = D.bills.filter(isOverdue);
   const reps = D.repairs.filter(repOpen), newReps = reps.filter(r => r.status === 'รอดำเนินการ');
   const exp = active().filter(t => t.endDate && daysBetween(today(), t.endDate) <= 45).sort((a, b) => a.endDate.localeCompare(b.endDate));
-  const cm = curMonth(), need = meterRooms(cm).length, done = meterDone(cm), issued = billIssuedFor(cm);
+  const cm = meterDefMonth(), need = meterRooms(cm).length, done = meterDone(cm), issued = billIssuedFor(cm);
   const todo = [];
   if (review.length) todo.push(['🧾', 'var(--o-soft)', 'อนุมัติสลิป', 'ผู้เช่าส่งสลิปมา ' + review.map(b => b.room).slice(0, 6).join(', '), review.length, `<button class="btn sm pri">ตรวจ</button>`, 'approve']);
   const dueOk = D.bills.filter(b => b.status === 'รอชำระ' && !isOverdue(b));
@@ -223,7 +230,7 @@ VIEWS.home = () => {
   if (reps.length) todo.push(['🔧', 'var(--warn-soft)', newReps.length ? 'งานแจ้งซ่อมใหม่' : 'งานซ่อมยังไม่เสร็จ', reps.slice(0, 3).map(r => r.category + ' ' + r.room).join(' · '), reps.length, '<button class="btn sm">ดู</button>', 'repairs']);
   if (typeof homeTasks === 'function') homeTasks().forEach(x => todo.push([x.i, x.bg, x.t, x.d, x.n, x.btn, x.h]));
   if (exp.length) todo.push(['📄', 'var(--purple-soft)', 'สัญญาใกล้หมด', exp.slice(0, 3).map(t => t.room + (daysBetween(today(), t.endDate) < 0 ? ' (หมดแล้ว)' : ' · อีก ' + daysBetween(today(), t.endDate) + ' วัน')).join(', '), exp.length, '<button class="btn sm">ดู</button>', 'tenants']);
-  if (!issued) todo.push(['📊', '#eef0f2', 'จดมิเตอร์ ' + fmtMonthS(cm), done >= need && need ? 'ครบแล้ว พร้อมออกบิล' : 'จดแล้ว ' + done + '/' + need + ' ห้อง · ปกติจดสิ้นเดือน', '', `<button class="btn sm ${done >= need && need ? 'pri' : ''}">${done >= need && need ? 'ออกบิล' : 'จด'}</button>`, done >= need && need ? 'issue/' + cm : 'meters']);
+  if (!issued) todo.push(['📊', '#eef0f2', 'จดมิเตอร์ ' + meterTitleS(cm), done >= need && need ? 'ครบแล้ว พร้อมออกบิล' : 'จดแล้ว ' + done + '/' + need + ' ห้อง · ปกติจดสิ้นเดือน', '', `<button class="btn sm ${done >= need && need ? 'pri' : ''}">${done >= need && need ? 'ออกบิล' : 'จด'}</button>`, done >= need && need ? 'issue/' + billMonthOf(cm) : 'meters']);
   return {
     title: esc(s.apartmentName), sub: fmtDayLong(today()), right: `<button class="pill" onclick="go('profile')">✏️ ข้อมูลหอ</button>`,
     html: `<div class="kpi"><div><span class="muted">ห้องมีผู้เช่า</span><b>${occ}/${rooms.length}</b><span class="muted">ว่าง ${rooms.filter(r => r.status === 'ว่าง').length} ห้อง</span></div>
@@ -379,11 +386,11 @@ async function checkIn(room) {
 /* ---------- O5 จดมิเตอร์ ---------- */
 let mTimer = null, mDirty = {};
 VIEWS.meters = m => {
-  m = m || curMonth();
+  m = m || meterDefMonth();
   const u = UI.meterUtil, rows = meterAllRooms(m), need = meterRooms(m).length, done = meterDone(m), issued = billIssuedFor(m);
   return {
-    title: 'จดมิเตอร์ · ' + fmtMonth(m), sub: 'เลขครั้งก่อนขึ้นให้อัตโนมัติ · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
-    html: `<div class="row" style="margin-bottom:8px"><input type="month" value="${m}" onchange="flushMeters().then(()=>go('meters/'+this.value))"><span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลเดือนนี้แล้ว</span>' : ''}</span></div>
+    title: 'จดมิเตอร์ · ' + meterTitle(m), sub: 'เลขครั้งก่อนขึ้นให้อัตโนมัติ · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
+    html: `${mHintCard(m)}<div class="row" style="margin-bottom:8px;gap:6px">${mPick(m)}<span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลแล้ว</span>' : ''}</span></div>
       <div class="row"><b id="mCount">จดแล้ว ${done}/${need} ห้อง</b></div><div class="prog"><div style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>
       ${mSeg()}
       <div class="card" style="padding:4px 12px" id="mForm"><div class="row muted small" style="padding:8px 0;font-weight:700"><span style="width:52px">ห้อง</span><span style="flex:1">ครั้งก่อน</span><span style="flex:1.3">ครั้งนี้</span></div>
@@ -476,7 +483,7 @@ window.addEventListener('pagehide', () => {
 
 /* ---------- O6 ออกบิลทุกห้อง ---------- */
 VIEWS.issue = m => {
-  m = m || curMonth();
+  m = m || billMonthOf(meterDefMonth());
   setTimeout(async () => {
     try { const j = await api('previewBills', { month: m }, true); issueRender(m, j.preview); }
     catch (e) { $('#issueBox').innerHTML = `<div class="card">${esc(e.message)}</div>`; }
@@ -924,7 +931,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '7.4';
+const APP_FRONT = '7.8';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
@@ -1105,8 +1112,8 @@ function dHome() {
   homeTasks().forEach(x => task(x.i, x.bg, x.t, esc(x.d), x.btn));
   const exp = active().filter(t => t.endDate && daysBetween(today(), t.endDate) <= 45).sort((a, b) => a.endDate.localeCompare(b.endDate));
   if (exp.length) task('📄', 'var(--ok-soft)', `สัญญาใกล้หมด ${exp.length} ห้อง`, exp.slice(0, 3).map(t => 'ห้อง ' + esc(t.room) + ' (' + fmtDate(t.endDate) + ')').join(' · '), `<button class="btn sm" onclick="go('tenants')">ดู</button>`);
-  const cm = curMonth(), need = meterRooms(cm).length, done = meterDone(cm), issued = billIssuedFor(cm);
-  if (!issued && need) task('📊', '#eef0f2', 'จดมิเตอร์ ' + fmtMonthS(cm), done >= need ? 'ครบแล้ว พร้อมออกบิล' : 'จดแล้ว ' + done + '/' + need + ' ห้อง · ปกติจดสิ้นเดือน', done >= need ? `<button class="btn sm pri" onclick="go('issue/${cm}')">ออกบิล</button>` : `<button class="btn sm" onclick="go('meters')">จด</button>`);
+  const cm = meterDefMonth(), need = meterRooms(cm).length, done = meterDone(cm), issued = billIssuedFor(cm);
+  if (!issued && need) task('📊', '#eef0f2', 'จดมิเตอร์ ' + meterTitleS(cm), done >= need ? 'ครบแล้ว พร้อมออกบิล' : 'จดแล้ว ' + done + '/' + need + ' ห้อง · ปกติจดสิ้นเดือน', done >= need ? `<button class="btn sm pri" onclick="go('issue/${cm}')">ออกบิล</button>` : `<button class="btn sm" onclick="go('meters')">จด</button>`);
   // กล่องล่างขวา
   let box;
   if (own) box = `<div class="card" style="margin:0"><h4>⚡ ทางลัด</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${[['💵', 'บันทึกรับเงิน', 'โอน / เงินสด / หักมัดจำ', "UI.billSeg='todo';go('bills')"], ['🔧', 'บันทึกแจ้งซ่อม', 'ผู้เช่าโทรหรือ LINE มาบอก', 'newRepairSheet()'], ['💧', 'จดมิเตอร์', 'กรอกทุกห้องในหน้าเดียว', "go('meters')"], ['📤', 'ส่งบิลทาง LINE', 'ส่งทีละห้องพร้อม QR พร้อมเพย์', 'sendAllSheet()']]
@@ -1119,7 +1126,7 @@ function dHome() {
   }
   return {
     title: DESK() ? 'ภาพรวม' : esc(S().apartmentName), sub: fmtDayLong(today()), wide: true,
-    dright: `<button class="pill" onclick="go('meters')">💧 จดมิเตอร์</button><button class="pill pri" onclick="go('${issued ? 'bills' : done >= need && need ? 'issue/' + cm : 'meters'}')">🧾 ออกบิลเดือนนี้</button>`,
+    dright: `<button class="pill" onclick="go('meters')">💧 จดมิเตอร์</button><button class="pill pri" onclick="go('${issued ? 'bills' : done >= need && need ? 'issue/' + billMonthOf(cm) : 'meters'}')">🧾 ออกบิลเดือนนี้</button>`,
     html: `<div class="kpis">${kpis}</div>
       <div class="homegrid">
         <div class="card" style="margin:0"><div class="row" style="margin-bottom:10px"><h4 style="margin:0;flex:1">🏢 ผังห้องวันนี้</h4><a class="small tap" onclick="go('rooms')">ดูผังเต็ม ›</a></div>${roomGridHtml({ click: 'homeRoom', auto: !DESK() })}<div style="margin-top:10px">${LEGEND}</div></div>
@@ -1183,11 +1190,11 @@ function roomPanel(no) {
 VIEWS.meters = m => DESK() ? dMeters(m) : UI.meterUtil === 'both' || !UI.meterUtil ? mMetersBoth(m) : M.meters(m);
 const mSeg = u => `<div class="seg" style="margin-top:10px">${[['both', '💧+⚡ ทั้งคู่'], ['water', '💧 น้ำ'], ['elec', '⚡ ไฟ']].map(([k, l]) => `<button class="${(UI.meterUtil || 'both') === k ? 'on' : ''}" onclick="flushMeters().then(()=>{UI.meterUtil='${k}';render()})">${l}</button>`).join('')}</div>`;
 function mMetersBoth(m) {
-  m = m || curMonth();
+  m = m || meterDefMonth();
   const rows = meterAllRooms(m), need = meterRooms(m).length, done = meterDone(m), issued = billIssuedFor(m);
   return {
-    title: 'จดมิเตอร์ · ' + fmtMonth(m), sub: 'น้ำ + ไฟ ในแถวเดียว · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
-    html: `<div class="row" style="margin-bottom:8px"><input type="month" value="${m}" onchange="flushMeters().then(()=>go('meters/'+this.value))"><span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลเดือนนี้แล้ว</span>' : ''}</span></div>
+    title: 'จดมิเตอร์ · ' + meterTitle(m), sub: 'น้ำ + ไฟ ในแถวเดียว · บันทึกเองทุกครั้งที่พิมพ์', back: 'home', nav: 'rooms',
+    html: `${mHintCard(m)}<div class="row" style="margin-bottom:8px;gap:6px">${mPick(m)}<span class="sp"></span><span class="muted small" id="mSave">${issued ? '<span class="badge b-ok">ออกบิลแล้ว</span>' : ''}</span></div>
       <div class="row"><b id="mCount">จดแล้ว ${done}/${need} ห้อง</b></div><div class="prog"><div id="mBar" style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>${mSeg()}
       <div class="row small" style="margin:-4px 0 8px;gap:6px;flex-wrap:nowrap"><span class="muted" style="white-space:nowrap">📅 วันที่จด</span><input type="date" id="mAllD" value="${today()}" style="padding:4px 6px;font-size:13px;flex:1;min-width:0"><button class="btn sm" onclick="mAllDate()">ใส่ให้ทุกห้องที่กรอกแล้ว</button></div>
       <div class="card" style="padding:4px 10px" id="mForm"><div class="row muted small" style="padding:8px 0;font-weight:700;flex-wrap:nowrap"><span style="width:44px">ห้อง</span><span style="flex:1">💧 น้ำ</span><span style="flex:1">⚡ ไฟ</span></div>
@@ -1201,14 +1208,14 @@ function mMetersBoth(m) {
   };
 }
 function dMeters(m) {
-  m = m || curMonth();
+  m = m || meterDefMonth();
   const rows = meterAllRooms(m), need = meterRooms(m).length, done = meterDone(m), issued = billIssuedFor(m);
   return {
-    title: 'จดมิเตอร์', sub: 'รอบเดือน ' + fmtMonth(m) + ' · เลขครั้งก่อนขึ้นให้อัตโนมัติ', wide: true,
-    dright: `<input type="month" value="${m}" style="font-size:14px;padding:7px 10px" onchange="flushMeters().then(()=>go('meters/'+this.value))">`,
+    title: 'จดมิเตอร์' + (BADV() ? ' · ' + meterTitle(m) : ''), sub: (BADV() ? meterHint(m) : 'รอบเดือน ' + fmtMonth(m)) + ' · เลขครั้งก่อนขึ้นให้อัตโนมัติ', wide: true,
+    dright: `<span class="row" style="gap:6px">${mPick(m, 'font-size:14px;padding:7px 10px')}</span>`,
     html: `<div class="row" style="margin-bottom:12px;gap:12px"><div class="dtab" style="margin:0;border:0"><button class="on">💧 น้ำ + ⚡ ไฟ (กรอกพร้อมกัน)</button></div><span class="sp"></span>
       <span class="muted small">📅 วันที่จด</span><input type="date" id="mAllD" value="${today()}" style="font-size:13px;padding:5px 8px"><button class="btn sm" onclick="mAllDate()">ใส่ให้ทุกห้องที่กรอกแล้ว</button>
-      <span class="pl ok" id="mSave" style="font-size:12.5px;padding:5px 12px">${issued ? 'ออกบิลเดือนนี้แล้ว' : 'บันทึกอัตโนมัติ ✓'}</span><span class="muted small" id="mCount">กรอกแล้ว ${done} / ${need} ห้อง</span>
+      <span class="pl ok" id="mSave" style="font-size:12.5px;padding:5px 12px">${issued ? 'ออกบิลแล้ว' : 'บันทึกอัตโนมัติ ✓'}</span><span class="muted small" id="mCount">กรอกแล้ว ${done} / ${need} ห้อง</span>
       <div class="prog" style="width:160px;margin:0"><div id="mBar" style="width:${need ? done / need * 100 : 0}%;background:var(--o)"></div></div>
       ${need ? `<button class="btn pri" onclick="flushMeters().then(()=>go('issue/' + billMonthOf('${m}')))">ถัดไป: ${issued ? 'คำนวณบิลใหม่' : 'ออกบิลห้องที่จดครบ (' + done + ')'} ›</button>` : ''}</div>
       <div class="card" style="padding:0;overflow:auto" id="mForm"><table class="dt"><tr><th>ห้อง</th><th>ผู้เช่า</th><th class="r">น้ำ ก่อน</th><th>น้ำ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ไฟ ก่อน</th><th>ไฟ ล่าสุด</th><th class="r">ใช้ (หน่วย)</th><th class="r">ค่าน้ำ+ไฟ</th><th>วันที่จด</th><th></th></tr>
@@ -1223,11 +1230,28 @@ function dMeters(m) {
 
 /* ---------- บิล / รับเงิน · อนุมัติสลิป ---------- */
 VIEWS.bills = () => {
-  if (DESK()) return dBills('bills');
+  if (DESK()) { const v = dBills('bills'); v.html = shiftCard() + v.html; return v; }
   const v = M.bills(), n = openBills().filter(b => b.status === 'รอชำระ').length;
   if (n) v.html = `<button class="btn blk" style="margin-bottom:10px" onclick="sendAllSheet()">📤 ส่งบิลทุกห้องทาง LINE (${n} บิล)</button>` + v.html;
+  v.html = shiftCard() + v.html;
   return v;
 };
+// บิลรายเดือนที่เป็นเดือนล่วงหน้า (มักเกิดจากจดมิเตอร์ผิดหน้า) → ปุ่มย้ายเป็นเดือนก่อน
+function shiftCard() {
+  if (STAFF() || +today().slice(8) > 20) return '';
+  const cm = curMonth(), fut = D.bills.filter(b => b.kind === 'รายเดือน' && b.month > cm); if (!fut.length) return '';
+  const m = fut.map(b => b.month).sort()[0], list = fut.filter(b => b.month === m), to = addMonthStr(m, -1);
+  return `<div class="card" style="background:var(--warn-soft);border:0"><b>⚠ มีบิล${fmtMonth(m)} ที่ยังไม่ถึงเดือน · ห้อง ${esc([...new Set(list.map(b => b.room))].join(', '))}</b>
+    <div class="small" style="margin:4px 0 10px">มักเกิดจากกรอกเลขมิเตอร์ผิดหน้า ถ้าตั้งใจให้เป็น<b>บิล${fmtMonth(to)}</b> กดปุ่มด้านล่าง ระบบจะย้ายบิลและเลขมิเตอร์ให้ · ยอดเงิน การรับเงิน และเลขที่บิลเหมือนเดิม</div>
+    <button class="btn pri" id="shBtn" onclick="shiftBills('${m}')">ย้ายเป็นบิล ${fmtMonthS(to)}</button></div>`;
+}
+async function shiftBills(m) {
+  const to = addMonthStr(m, -1); if (!(await uiConfirm(`ย้ายบิล${fmtMonth(m)} ทั้งหมด เป็นบิล${fmtMonth(to)}?\n• ค่าเช่าจะเปลี่ยนเป็นเดือน ${fmtMonthS(to)}\n• เลขมิเตอร์ย้ายไปหน้า "บิล ${fmtMonthS(to)}"`, 'ย้ายเลย'))) return;
+  const b = $('#shBtn'); if (b) { b.disabled = true; b.textContent = 'กำลังย้าย…'; }
+  try { const j = await api('shiftBillMonth', { month: m }), r = j.result || {};
+    await refresh(); uiAlert(`เรียบร้อย ✓\nย้ายแล้ว: ห้อง ${(r.moved || []).join(', ') || '-'}${(r.skipped || []).length ? '\nข้ามไป: ' + r.skipped.join(', ') : ''}`);
+  } catch (e) { uiAlert(e.message); if (b) { b.disabled = false; b.textContent = 'ลองอีกครั้ง'; } }
+}
 VIEWS.approve = first => !DESK() ? M.approve(first) : OWN() ? dBills('bills') : dBills('approve', first);
 function billTabs() {
   const mm = UI.billMonth, inM = b => mm === 'all' || b.month === mm, paid = b => b.status === 'ชำระแล้ว' && inM(b);
