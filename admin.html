@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7.8">
+<link rel="stylesheet" href="app.css?v=8.0">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=7.8"></script>
-<script src="docs.js?v=7.8"></script>
-<script src="printer.js?v=7.8"></script>
+<script src="common.js?v=8.0"></script>
+<script src="docs.js?v=8.0"></script>
+<script src="printer.js?v=8.0"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -91,7 +91,7 @@ function statusBadge(b) {
   if (isOverdue(b)) return `<span class="badge b-bad">เกินกำหนด ${daysBetween(b.dueDate, today())} วัน</span>`;
   return '<span class="badge b-warn">รอชำระ</span>';
 }
-function latestMonthly() { const m = D.bills.filter(b => b.kind === 'รายเดือน').map(b => b.month).sort(); return m[m.length - 1]; }
+function latestMonthly() { const m = D.bills.filter(b => b.kind === 'รายเดือน').map(b => b.month).sort(), cm = curMonth(), ok = m.filter(x => x <= cm); return ok.length ? ok[ok.length - 1] : m[m.length - 1]; } // ไม่เลือกเดือนในอนาคตเป็นค่าเริ่ม
 // เลขมิเตอร์ของห้องในเดือนนั้น (รวมแถวซ้ำ ค่าล่าสุดชนะ)
 function meterRec(month, room) {
   const list = D.meters.filter(m => m.month === month && String(m.room) === String(room)).sort((a, b) => String(a.updatedAt || '').localeCompare(String(b.updatedAt || '')));
@@ -931,7 +931,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '7.8';
+const APP_FRONT = '8.0';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
@@ -1243,14 +1243,15 @@ function shiftCard() {
   const m = fut.map(b => b.month).sort()[0], list = fut.filter(b => b.month === m), to = addMonthStr(m, -1);
   return `<div class="card" style="background:var(--warn-soft);border:0"><b>⚠ มีบิล${fmtMonth(m)} ที่ยังไม่ถึงเดือน · ห้อง ${esc([...new Set(list.map(b => b.room))].join(', '))}</b>
     <div class="small" style="margin:4px 0 10px">มักเกิดจากกรอกเลขมิเตอร์ผิดหน้า ถ้าตั้งใจให้เป็น<b>บิล${fmtMonth(to)}</b> กดปุ่มด้านล่าง ระบบจะย้ายบิลและเลขมิเตอร์ให้ · ยอดเงิน การรับเงิน และเลขที่บิลเหมือนเดิม</div>
-    <button class="btn pri" id="shBtn" onclick="shiftBills('${m}')">ย้ายเป็นบิล ${fmtMonthS(to)}</button></div>`;
+    ${UI.shiftMsg ? `<div class="small" style="background:#fff;border-radius:8px;padding:8px 10px;margin-bottom:10px;white-space:pre-line">ผลครั้งล่าสุด: ${esc(UI.shiftMsg)}</div>` : ''}<button class="btn pri" id="shBtn" onclick="shiftBills('${m}')">ย้ายเป็นบิล ${fmtMonthS(to)}</button></div>`;
 }
 async function shiftBills(m) {
   const to = addMonthStr(m, -1); if (!(await uiConfirm(`ย้ายบิล${fmtMonth(m)} ทั้งหมด เป็นบิล${fmtMonth(to)}?\n• ค่าเช่าจะเปลี่ยนเป็นเดือน ${fmtMonthS(to)}\n• เลขมิเตอร์ย้ายไปหน้า "บิล ${fmtMonthS(to)}"`, 'ย้ายเลย'))) return;
   const b = $('#shBtn'); if (b) { b.disabled = true; b.textContent = 'กำลังย้าย…'; }
   try { const j = await api('shiftBillMonth', { month: m }), r = j.result || {};
-    await refresh(); uiAlert(`เรียบร้อย ✓\nย้ายแล้ว: ห้อง ${(r.moved || []).join(', ') || '-'}${(r.skipped || []).length ? '\nข้ามไป: ' + r.skipped.join(', ') : ''}`);
-  } catch (e) { uiAlert(e.message); if (b) { b.disabled = false; b.textContent = 'ลองอีกครั้ง'; } }
+    UI.shiftMsg = 'ย้ายแล้ว ' + ((r.moved || []).join(', ') || '-') + ((r.skipped || []).length ? '\nข้าม: ' + r.skipped.join(', ') : '');
+    if ((r.moved || []).length) { UI.billMonth = to; UI.billSeg = 'all'; } await refresh(); uiAlert(`เรียบร้อย ✓\nย้ายแล้ว: ห้อง ${(r.moved || []).join(', ') || '-'}${(r.skipped || []).length ? '\nข้ามไป: ' + r.skipped.join(', ') : ''}`);
+  } catch (e) { UI.shiftMsg = 'ผิดพลาด: ' + e.message; uiAlert('ย้ายไม่สำเร็จ: ' + e.message); if (b) { b.disabled = false; b.textContent = 'ลองอีกครั้ง'; } }
 }
 VIEWS.approve = first => !DESK() ? M.approve(first) : OWN() ? dBills('bills') : dBills('approve', first);
 function billTabs() {

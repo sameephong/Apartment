@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '7.8';
+const APP_VER = '8.0';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -715,14 +715,15 @@ function api_shiftBillMonth(req) {
   const all = bills_(), meters = readAll_('Meters'), done = [], skipped = [];
   const list = all.filter(b => b.kind === KIND.MONTH && b.month === month && (!want || want.has(String(b.room))));
   list.forEach(b => {
-    if (all.some(x => x.kind === KIND.MONTH && x.month === to && x.tenantId === b.tenantId)) { skipped.push(b.room + ' (มีบิล ' + monthLabel_(to) + ' อยู่แล้ว)'); return; }
-    const rec = meterOf_(meters, dm, b.room), tgt = meterOf_(meters, tm, b.room);
-    if (rec && tgt && (tgt.waterCur !== '' || tgt.elecCur !== '')) { skipped.push(b.room + ' (หน้ามิเตอร์ ' + monthLabel_(tm) + ' มีเลขแล้ว)'); return; }
+    const dup = all.filter(x => x.kind === KIND.MONTH && x.month === to && x.tenantId === b.tenantId)[0];
+    if (dup) { skipped.push(b.room + ' (มีบิล ' + monthLabel_(to) + ' อยู่แล้ว เลขที่ ' + dup.no + ')'); return; }
+    const rec = meterOf_(meters, dm, b.room), tgt = meterOf_(meters, tm, b.room), ep = prevReading_(b.room, dm, meters); // ep = เลขเริ่มที่บิลนี้ใช้คิด
+    // ไม่มีบิลเดือน to → เลขในหน้ามิเตอร์ tm ยังไม่ได้ใช้ออกบิลใด ๆ เขียนทับด้วยเลขของบิลนี้ได้ (เลขเริ่ม = เลขที่บิลนี้ใช้คิด → ยอดเท่าเดิม)
     if (req.dry) { done.push(b.room); return; }
     if (rec) {
       const o = Object.assign({ waterPrev: '', waterCur: '', elecPrev: '', elecCur: '' }, tgt || {}, { month: tm, room: String(b.room), updatedAt: now_() });
       ['waterCur', 'elecCur', 'readDate'].forEach(k => { o[k] = rec[k] != null ? rec[k] : ''; });
-      ['waterPrev', 'elecPrev'].forEach(k => { if (o[k] === '' || o[k] == null) o[k] = rec[k] != null ? rec[k] : ''; });
+      o.waterPrev = ep.water; o.elecPrev = ep.elec; // เลขเริ่มเดิมของบิล → หน่วย/ยอดเงินเท่าเดิม
       if (!o.prevReset) o.prevReset = rec.prevReset || '';
       delete o._dups; delete o._row;
       const rows = [rec._row].concat(rec._dups || []);
