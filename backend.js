@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '7.3';
+const APP_VER = '7.4';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -66,6 +66,7 @@ const DEFAULT_SETTINGS = [
   ['dueDay', '5', 'ครบกำหนดชำระ วันที่ ... ของเดือนถัดไป'],
   ['depositMonths', '1', 'เงินประกัน (จำนวนเดือนของค่าเช่า)'],
   ['advanceMonths', '1', 'ค่าเช่าล่วงหน้าตอนเข้า (จำนวนเดือน · ใช้แทนค่าเช่าเดือนแรก)'],
+  ['billMode', 'advance', 'รูปแบบบิลรายเดือน: advance = ค่าเช่าเดือนนี้ (เก็บต้นเดือน) + ค่าน้ำไฟเดือนที่แล้ว · ว่าง = ค่าเช่า+น้ำไฟเดือนเดียวกัน'],
   ['dailyRate', '0', 'ค่าเช่ารายวัน (บาท/วัน) สำหรับเดือนที่เข้า-ออกไม่เต็มเดือน: จำนวนวันที่อยู่ × ราคานี้ · 0 = คิดตามสัดส่วนวัน'],
   ['keyDeposit', '100', 'มัดจำกุญแจ (คืนเมื่อคืนกุญแจตอนย้ายออก)'],
   ['cardFee', '100', 'ค่าคีย์การ์ด (ไม่คืน)'],
@@ -533,6 +534,8 @@ function api_moveOut(req) {
       const from = t.startDate.slice(0, 7) === month ? t.startDate : month + '-01';
       if (from <= date) items.push(rentItem_(Number(room.rent) || 0, from, date));
     }
+  }
+  if (!monthlyDone || s.billMode === 'advance') { // แบบเก็บล่วงหน้า: บิลเดือนนี้มีแต่น้ำไฟเดือนที่แล้ว → คิดน้ำไฟเดือนนี้ตอนย้ายออกเสมอ
     const prev = prevReading_(t.room, month, meters);
     if (has_(req.waterCur) && prev.water !== '') {
       waterUnits = Math.max(0, Number(req.waterCur) - Number(prev.water));
@@ -622,28 +625,36 @@ function computeMonth_(month) {
   const s = getSettings_(), meters = readAll_('Meters'), all = bills_();
   const rooms = {};
   readAll_('Rooms').forEach(r => { rooms[r.room] = r; });
-  const tenants = readAll_('Tenants').filter(t => t.status === ST.ACTIVE && t.startDate.slice(0, 7) <= month)
+  const adv = s.billMode === 'advance', um = adv ? addMonths_(month + '-01', -1).slice(0, 7) : month; // um = เดือนของเลขมิเตอร์ที่ใช้คิดน้ำไฟ
+  const tenants = readAll_('Tenants').filter(t => t.status === ST.ACTIVE && (adv ? t.startDate.slice(0, 7) < month : t.startDate.slice(0, 7) <= month))
     .sort((a, b) => roomSort_(a.room, b.room));
-  const out = { list: [], missing: [], skipped: [], warnings: [] };
+  const out = { list: [], missing: [], skipped: [], warnings: [], mode: adv ? 'advance' : '', meterMonth: um };
   tenants.forEach(t => {
     const room = rooms[t.room] || {};
     const ex = all.filter(b => b.kind === KIND.MONTH && b.month === month && b.tenantId === t.id)[0];
     if (ex && ex.status !== ST.DUE) { out.skipped.push(t.room); return; }
-    const rec = meterOf_(meters, month, t.room);
-    const prev = prevReading_(t.room, month, meters);
+    const rec = meterOf_(meters, um, t.room);
+    const prev = prevReading_(t.room, um, meters);
     const wp = rec && rec.waterPrev !== '' ? rec.waterPrev : prev.water, ep = rec && rec.elecPrev !== '' ? rec.elecPrev : prev.elec;
     if (!rec || rec.waterCur === '' || rec.elecCur === '' || wp === '' || ep === '') { out.missing.push(t.room); return; }
     const items = [];
     const rent = Number(room.rent) || 0;
-    if (t.startDate.slice(0, 7) === month) {
+    if (adv) items.push({ l: 'ค่าเช่าห้อง ' + monthLabel_(month), a: rent, k: 'rent' }); // แบบเก็บล่วงหน้า: ค่าเช่าเต็มเดือนนี้ (เดือนที่เข้าจ่ายไปแล้วตอนแรกเข้า)
+    else if (t.startDate.slice(0, 7) === month) {
       // แบบเดิม: บิลแรกเข้ารวมค่าเช่าเดือนแรกแล้ว → ไม่เก็บซ้ำ · แบบใหม่: เก็บค่าเช่าตามวัน แล้วหักด้วยค่าเช่าล่วงหน้า
       const firstHasRent = all.some(b => b.tenantId === t.id && b.kind === KIND.FIRST && (b.items || []).some(i => i.k === 'rent'));
       if (!firstHasRent && rent > 0) items.push(rentItem_(rent, t.startDate, monthEnd_(month)));
     } else if (rent > 0) items.push({ l: 'ค่าเช่าห้อง ' + monthLabel_(month), a: rent, k: 'rent' });
-    applyAdvance_(t, items, all, ex && ex.id);
+    if (adv) { // จ่ายค่าเช่าล่วงหน้าตอนเข้าเกินค่าเช่าเดือนแรก (เช่น จ่ายเต็มเดือนทั้งที่เข้ากลางเดือน) → ส่วนเกินหักในบิลนี้
+      const paid = Number(t.advanceRent) || 0, first = rentItem_(rent, t.startDate, monthEnd_(t.startDate.slice(0, 7))).a, used = paid - advanceLeft_(t, all, ex && ex.id);
+      const credit = Math.max(0, round2_(paid - first - used));
+      const r = items.filter(i => i.k === 'rent').reduce((a, i) => a + Number(i.a || 0), 0), use = Math.min(credit, r);
+      if (use > 0) items.push({ l: 'หักค่าเช่าที่จ่ายเกินตอนเข้า', a: -use, k: 'advuse' });
+    } else applyAdvance_(t, items, all, ex && ex.id);
     const wu = Math.max(0, Number(rec.waterCur) - Number(wp)), eu = Math.max(0, Number(rec.elecCur) - Number(ep));
     items.push(utilItem_('water', wu, wp, rec.waterCur, s));
     items.push(utilItem_('elec', eu, ep, rec.elecCur, s));
+    if (adv) items.slice(-2).forEach(i => { i.l = i.l.replace(/^(ค่าน้ำ|ค่าไฟ)/, '$1 ' + monthLabel_(um)); });
     if (Number(s.commonFee) > 0) items.push({ l: 'ค่าส่วนกลาง', a: Number(s.commonFee), k: 'common' });
     if (ex) ex.items.filter(i => i.c).forEach(i => items.push(i)); // เก็บรายการที่เจ้าของหอเพิ่มเอง
     // ตรวจค่าน้ำ-ไฟผิดปกติ เทียบเฉลี่ย 3 บิลก่อนหน้าของห้องนี้
@@ -671,7 +682,7 @@ function api_previewBills(req) {
   });
   return { preview: {
     count: c.list.length, total: round2_(c.list.reduce((a, x) => a + x.total, 0)), sum,
-    updating: c.list.filter(x => x.ex).length, missing: c.missing, skipped: c.skipped, warnings: c.warnings,
+    updating: c.list.filter(x => x.ex).length, missing: c.missing, skipped: c.skipped, warnings: c.warnings, meterMonth: c.meterMonth, mode: c.mode,
     rows: c.list.map(x => ({ room: x.t.room, name: x.t.name, total: x.total, update: !!x.ex })),
   } };
 }
