@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=8.1">
+<link rel="stylesheet" href="app.css?v=8.2">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=8.1"></script>
-<script src="docs.js?v=8.1"></script>
-<script src="printer.js?v=8.1"></script>
+<script src="common.js?v=8.2"></script>
+<script src="docs.js?v=8.2"></script>
+<script src="printer.js?v=8.2"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -1182,7 +1182,7 @@ function roomPanel(no) {
     ${advLeft(t) ? `<div class="line"><span class="muted">ค่าเช่าล่วงหน้าคงเหลือ</span><span>${fmtB(advLeft(t))}</span></div>` : ''}
     <div class="line"><span class="muted">มิเตอร์ล่าสุด</span><span>${lastM ? 'น้ำ ' + money(lastM.waterCur !== '' ? lastM.waterCur : lastM.waterPrev) + ' · ไฟ ' + money(lastM.elecCur !== '' ? lastM.elecCur : lastM.elecPrev) : '-'}</span></div>
     <b style="display:block;margin:14px 0 2px;font-size:14px">บิลล่าสุด</b>${bills.map(b => `<div class="line tap" onclick="billSheet(${q(b.id)})"><span>${esc(billTitle(b))}</span><span>${fmtB(b.total)} ${statusPill(b)}</span></div>`).join('') || '<div class="muted small">ยังไม่มีบิล</div>'}
-    <b style="display:block;margin:14px 0 2px;font-size:14px">งานซ่อม</b>${reps.map(x => `<div class="task tap" onclick="repairSheet(${q(x.id)})"><i class="ic" style="background:var(--warn-soft);width:30px;height:30px;font-size:15px">🔧</i><div style="flex:1;min-width:0">${esc(x.category)} · ${esc(x.detail.slice(0, 40))}<div class="muted small">แจ้ง ${ago(x.createdAt)}</div></div><span class="pl ${x.status === 'กำลังซ่อม' ? 'o' : 'warn'}">${esc(x.status)}</span></div>`).join('') || '<div class="muted small">ไม่มีงานค้าง</div>'}
+    <div class="row" style="margin:14px 0 2px"><b style="flex:1;font-size:14px">งานซ่อม</b><a class="small tap" onclick="roomRepSheet(${q(no)})">＋ เพิ่มงานซ่อม</a></div>${reps.map(x => `<div class="task tap" onclick="repairSheet(${q(x.id)})"><i class="ic" style="background:var(--warn-soft);width:30px;height:30px;font-size:15px">🔧</i><div style="flex:1;min-width:0">${esc(x.category)} · ${esc(x.detail.slice(0, 40))}<div class="muted small">แจ้ง ${ago(x.createdAt)}</div></div><span class="pl ${x.status === 'กำลังซ่อม' ? 'o' : 'warn'}">${esc(x.status)}</span></div>`).join('') || '<div class="muted small">ไม่มีงานค้าง</div>'}
     ${roomTasksHtml(no)}${contractCard(no)}${lineCard(no)}${cleanCard(no)}${itemsCard(no)}${docsHtml(no)}
     ${ob.length ? `<button class="btn ok blk" style="margin-top:14px" onclick="paySheet(${q(ob[ob.length - 1].id)})">💵 บันทึกรับเงิน ${fmtB(ob[ob.length - 1].total)}</button>` : ''}
     <div class="row" style="flex-wrap:nowrap;margin-top:${ob.length ? 8 : 16}px"><button class="btn" style="flex:1" onclick="go('newbill/${encodeURIComponent(no)}')">🧾 ออกบิล</button><button class="btn" style="flex:1" onclick="tenantSheet(${q(t.id)})">✏️ แก้ไข</button><button class="btn bad" style="flex:1" onclick="go('moveout/${t.id}')">🚪 ย้ายออก</button></div>` + resetRoomBtn(no);
@@ -1701,8 +1701,16 @@ async function dcUpload() {
   } catch (e) { uiAlert('อัปโหลดไม่สำเร็จ: ' + e.message + (DC.files.length < n ? '\nอัปโหลดไปแล้ว ' + (n - DC.files.length) + ' ไฟล์' : '')); dcPick([]); btn.disabled = false; }
 }
 // ใส่ส่วนเอกสารในหน้าห้อง (มือถือ/คอมแบบหน้าเดียว)
+// การ์ดงานซ่อมในหน้าห้อง: ดูงานค้าง + เพิ่มงานซ่อมของห้องนี้ได้ทันที
+function roomRepCard(no) {
+  const op = D.repairs.filter(r => r.room === no && repOpen(r)).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return `<div class="card"><div class="row" style="flex-wrap:nowrap"><b style="flex:1;font-size:16px">🔧 งานซ่อมห้องนี้ ${op.length ? `<span class="badge b-warn">ค้าง ${op.length}</span>` : ''}</b><button class="btn sm pri" onclick="roomRepSheet(${q(no)})">＋ เพิ่มงานซ่อม</button></div>
+    ${op.slice(0, 5).map(r => `<div class="item tap" style="padding:8px 0" onclick="repairSheet(${q(r.id)})"><span>${catIcon(r.category)}</span><div style="flex:1;min-width:0"><b style="font-size:14.5px">${r.urgent ? '<span style="color:var(--bad)">ด่วน</span> ' : ''}${esc(r.detail.slice(0, 60))}</b><div class="muted small">${esc(r.status)} · แจ้ง ${ago(r.createdAt)}</div></div></div>`).join('') || '<div class="muted small" style="margin-top:6px">ไม่มีงานค้าง · กด “เพิ่มงานซ่อม” เพื่อบันทึกสิ่งที่ต้องซ่อม</div>'}
+    ${op.length > 5 ? `<a class="small tap" onclick="roomRepSheet(${q(no)})">ดูทั้งหมด ${op.length} รายการ</a>` : ''}</div>`;
+}
 VIEWS.room = no => {
   const v = M.room(no);
+  if (D.rooms.some(r => r.room === no)) v.html = roomRepCard(no) + v.html;
   if (D.rooms.some(r => r.room === no)) v.html += (tenantOf(no) ? `<div class="card">${contractCard(no)}${lineCard(no)}</div>` : '') + `<div class="card">${roomTasksHtml(no)}</div><div class="card">${cleanCard(no)}</div><div class="card">${itemsCard(no)}</div><div class="card">${docsHtml(no)}</div>` + resetRoomBtn(no);
   return v;
 };
