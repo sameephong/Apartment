@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '8.0';
+const APP_VER = '8.7';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -759,6 +759,10 @@ function api_createBill(req) {
 
 function api_updateBill(req) {
   const b = billById_(req.id);
+  if (req.room !== undefined && !b.tenantId) { // บิลนอก (เช่น เงินจองห้อง): ใส่/แก้เลขห้องได้ แม้ชำระแล้ว
+    b.room = String(req.room || '').trim().slice(0, 20);
+    if (b.status === ST.PAID && !req.items && req.title === undefined) { writeBill_(b); return; }
+  }
   if (b.status === ST.PAID) throw new Error('บิลที่ชำระแล้วแก้ไขไม่ได้');
   if (req.items) {
     const keepAuto = b.kind === KIND.MONTH;
