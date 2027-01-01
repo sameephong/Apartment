@@ -306,7 +306,7 @@ function dItemEn(t) {
   const AB = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'], FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
   const esc = x => x.replace(/\./g, '\\.');
   FULL.concat(AB).forEach((m, i) => { t = t.replace(new RegExp(esc(m) + '\\s*(\\d{2,4})?', 'g'), (_, y) => DMON_EN[i % 12] + (y ? ' ' + dYearEn(y) : '')); });
-  const W = [['หักค่าเช่าที่จ่ายเกินตอนเข้า', 'Less: rent overpaid at move-in'], ['หักค่าเช่าล่วงหน้า (จ่ายไว้ตอนเข้า)', 'Less: advance rent (paid at move-in)'], ['คืนค่าเช่าล่วงหน้าที่ยังไม่ได้ใช้', 'Refund of unused advance rent'],
+  const W = [['บิลค่าน้ำไฟ', 'Utility bill'], ['บิลค่าเช่า', 'Rent bill'], ['หักค่าเช่าที่จ่ายเกินตอนเข้า', 'Less: rent overpaid at move-in'], ['หักค่าเช่าล่วงหน้า (จ่ายไว้ตอนเข้า)', 'Less: advance rent (paid at move-in)'], ['คืนค่าเช่าล่วงหน้าที่ยังไม่ได้ใช้', 'Refund of unused advance rent'],
     ['มัดจำกุญแจ (คืนเมื่อคืนกุญแจ)', 'Key deposit (refundable)'], ['คืนมัดจำกุญแจ', 'Key deposit refund'], ['คืนเงินประกัน', 'Security deposit refund'], ['หักไว้', 'withheld'], ['ค่าทำความสะอาด/ความเสียหาย', 'Cleaning / damage'],
     ['ค่าเช่าล่วงหน้า', 'Advance rent'], ['ค่าเช่าห้อง', 'Room rent'], ['ค่าเช่า', 'Rent'], ['ค่าน้ำประปา', 'Water'], ['ค่าน้ำ', 'Water'], ['ค่าไฟฟ้า', 'Electricity'], ['ค่าไฟ', 'Electricity'], ['ค่าส่วนกลาง', 'Common fee'],
     ['ค่าคีย์การ์ด', 'Key card fee'], ['เงินประกัน', 'Security deposit'], ['ค่าประกัน', 'Security deposit'], ['ค่าปรับ', 'Late fee'], ['ค่าอินเทอร์เน็ต', 'Internet'], ['ค่าเน็ต', 'Internet'], ['ค่าจอดรถ', 'Parking'],

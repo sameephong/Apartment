@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '8.7';
+const APP_VER = '9.0';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -22,7 +22,8 @@ const SCHEMA = {
   Bills:    ['id', 'no', 'token', 'kind', 'month', 'room', 'tenantId', 'tenantName', 'items',
              'waterUnits', 'elecUnits', 'total', 'dueDate', 'status', 'createdAt',
              'slipId', 'slipAt', 'rejectReason', 'rejectedAt',
-             'payMethod', 'paidAmount', 'received', 'paidDate', 'receiptNo', 'note', 'paidAt', 'title', 'payPhone', 'createdBy', 'paidBy'],
+             'payMethod', 'paidAmount', 'received', 'paidDate', 'receiptNo', 'note', 'paidAt', 'title', 'payPhone', 'createdBy', 'paidBy',
+             'part'], // part: '' = รวม · 'util' = เฉพาะน้ำไฟ · 'rent' = เฉพาะค่าเช่า (เพิ่มท้ายเท่านั้น)
   Slips:    ['id', 'billId', 'room', 'at', 'fileId', 'hash', 'result'],
   Repairs:  ['id', 'createdAt', 'room', 'tenantId', 'name', 'phone', 'category', 'detail', 'photoId',
              'allowEntry', 'status', 'ownerMsg', 'cost', 'billId', 'updatedAt', 'log',
@@ -620,7 +621,11 @@ function api_saveMeters(req) {
   return { result: { saved } };
 }
 
-function computeMonth_(month) {
+// part: '' รวมค่าเช่า+น้ำไฟ · 'util' เฉพาะน้ำไฟ · 'rent' เฉพาะค่าเช่า(+ส่วนกลาง)
+const PART_L = { util: 'ค่าน้ำไฟ', rent: 'ค่าเช่า' };
+const partOverlap_ = (a, b) => !a || !b || a === b;
+function computeMonth_(month, part) {
+  part = part === 'util' || part === 'rent' ? part : '';
   if (!/^\d{4}-\d{2}$/.test(month)) throw new Error('เดือนไม่ถูกต้อง');
   const s = getSettings_(), meters = readAll_('Meters'), all = bills_();
   const rooms = {};
@@ -628,17 +633,20 @@ function computeMonth_(month) {
   const adv = s.billMode === 'advance', um = adv ? addMonths_(month + '-01', -1).slice(0, 7) : month; // um = เดือนของเลขมิเตอร์ที่ใช้คิดน้ำไฟ
   const tenants = readAll_('Tenants').filter(t => t.status === ST.ACTIVE && (adv ? t.startDate.slice(0, 7) < month : t.startDate.slice(0, 7) <= month))
     .sort((a, b) => roomSort_(a.room, b.room));
-  const out = { list: [], missing: [], skipped: [], warnings: [], mode: adv ? 'advance' : '', meterMonth: um };
+  const out = { list: [], missing: [], skipped: [], warnings: [], mode: adv ? 'advance' : '', meterMonth: um, part };
   tenants.forEach(t => {
     const room = rooms[t.room] || {};
-    const ex = all.filter(b => b.kind === KIND.MONTH && b.month === month && b.tenantId === t.id)[0];
-    if (ex && ex.status !== ST.DUE) { out.skipped.push(t.room); return; }
+    const mine = all.filter(b => b.kind === KIND.MONTH && b.month === month && b.tenantId === t.id && partOverlap_(b.part || '', part));
+    const ex = mine.filter(b => (b.part || '') === part)[0];
+    if (mine.some(b => (b.part || '') !== part) || (ex && ex.status !== ST.DUE)) { out.skipped.push(t.room); return; } // มีบิลส่วนนี้แล้ว (ชำระแล้ว หรือออกแบบอื่นไว้)
     const rec = meterOf_(meters, um, t.room);
     const prev = prevReading_(t.room, um, meters);
     const wp = rec && rec.waterPrev !== '' ? rec.waterPrev : prev.water, ep = rec && rec.elecPrev !== '' ? rec.elecPrev : prev.elec;
-    if (!rec || rec.waterCur === '' || rec.elecCur === '' || wp === '' || ep === '') { out.missing.push(t.room); return; }
+    const noMeter = !rec || rec.waterCur === '' || rec.elecCur === '' || wp === '' || ep === '';
+    if (noMeter && part !== 'rent') { out.missing.push(t.room); return; }
     const items = [];
     const rent = Number(room.rent) || 0;
+    if (part !== 'util') {
     if (adv) items.push({ l: 'ค่าเช่าห้อง ' + monthLabel_(month), a: rent, k: 'rent' }); // แบบเก็บล่วงหน้า: ค่าเช่าเต็มเดือนนี้ (เดือนที่เข้าจ่ายไปแล้วตอนแรกเข้า)
     else if (t.startDate.slice(0, 7) === month) {
       // แบบเดิม: บิลแรกเข้ารวมค่าเช่าเดือนแรกแล้ว → ไม่เก็บซ้ำ · แบบใหม่: เก็บค่าเช่าตามวัน แล้วหักด้วยค่าเช่าล่วงหน้า
@@ -651,11 +659,14 @@ function computeMonth_(month) {
       const r = items.filter(i => i.k === 'rent').reduce((a, i) => a + Number(i.a || 0), 0), use = Math.min(credit, r);
       if (use > 0) items.push({ l: 'หักค่าเช่าที่จ่ายเกินตอนเข้า', a: -use, k: 'advuse' });
     } else applyAdvance_(t, items, all, ex && ex.id);
-    const wu = Math.max(0, Number(rec.waterCur) - Number(wp)), eu = Math.max(0, Number(rec.elecCur) - Number(ep));
-    items.push(utilItem_('water', wu, wp, rec.waterCur, s));
-    items.push(utilItem_('elec', eu, ep, rec.elecCur, s));
-    if (adv) items.slice(-2).forEach(i => { i.l = i.l.replace(/^(ค่าน้ำ|ค่าไฟ)/, '$1 ' + monthLabel_(um)); });
-    if (Number(s.commonFee) > 0) items.push({ l: 'ค่าส่วนกลาง', a: Number(s.commonFee), k: 'common' });
+    }
+    const wu = noMeter ? 0 : Math.max(0, Number(rec.waterCur) - Number(wp)), eu = noMeter ? 0 : Math.max(0, Number(rec.elecCur) - Number(ep));
+    if (part !== 'rent') {
+      items.push(utilItem_('water', wu, wp, rec.waterCur, s));
+      items.push(utilItem_('elec', eu, ep, rec.elecCur, s));
+      if (adv) items.slice(-2).forEach(i => { i.l = i.l.replace(/^(ค่าน้ำ|ค่าไฟ)/, '$1 ' + monthLabel_(um)); });
+    }
+    if (part !== 'util' && Number(s.commonFee) > 0) items.push({ l: 'ค่าส่วนกลาง', a: Number(s.commonFee), k: 'common' });
     if (ex) ex.items.filter(i => i.c).forEach(i => items.push(i)); // เก็บรายการที่เจ้าของหอเพิ่มเอง
     // ตรวจค่าน้ำ-ไฟผิดปกติ เทียบเฉลี่ย 3 บิลก่อนหน้าของห้องนี้
     const hist = all.filter(b => b.kind === KIND.MONTH && b.room === t.room && b.month < month)
@@ -666,15 +677,16 @@ function computeMonth_(month) {
       const avg = h.reduce((x, b) => x + Number(b[k]), 0) / h.length;
       if (u > avg * 1.8 && u - avg >= gap) out.warnings.push({ room: t.room, text: name + 'สูงผิดปกติ: ใช้ ' + u + ' หน่วย (ปกติ ~' + Math.round(avg) + ')' });
     });
-    if (Number(rec.waterCur) < Number(wp) || Number(rec.elecCur) < Number(ep))
+    if (!noMeter && (Number(rec.waterCur) < Number(wp) || Number(rec.elecCur) < Number(ep)))
       out.warnings.push({ room: t.room, text: 'เลขมิเตอร์ครั้งนี้น้อยกว่าครั้งก่อน (คิดเป็น 0 หน่วย)' });
-    out.list.push({ t, ex, items, waterUnits: wu, elecUnits: eu, total: sumItems_(items) });
+    if (!items.length) return;
+    out.list.push({ t, ex, items, waterUnits: part === 'rent' ? '' : wu, elecUnits: part === 'rent' ? '' : eu, total: sumItems_(items) });
   });
   return out;
 }
 
 function api_previewBills(req) {
-  const c = computeMonth_(String(req.month || ''));
+  const c = computeMonth_(String(req.month || ''), req.part);
   const sum = { rent: 0, water: 0, elec: 0, common: 0, other: 0, waterUnits: 0, elecUnits: 0 };
   c.list.forEach(x => {
     sum.waterUnits += x.waterUnits; sum.elecUnits += x.elecUnits;
@@ -682,13 +694,13 @@ function api_previewBills(req) {
   });
   return { preview: {
     count: c.list.length, total: round2_(c.list.reduce((a, x) => a + x.total, 0)), sum,
-    updating: c.list.filter(x => x.ex).length, missing: c.missing, skipped: c.skipped, warnings: c.warnings, meterMonth: c.meterMonth, mode: c.mode,
+    updating: c.list.filter(x => x.ex).length, missing: c.missing, skipped: c.skipped, warnings: c.warnings, meterMonth: c.meterMonth, mode: c.mode, part: c.part,
     rows: c.list.map(x => ({ room: x.t.room, name: x.t.name, total: x.total, update: !!x.ex })),
   } };
 }
 
 function api_generateBills(req) {
-  const month = String(req.month || ''), c = computeMonth_(month), s = getSettings_();
+  const month = String(req.month || ''), c = computeMonth_(month, req.part), s = getSettings_();
   if (Array.isArray(req.rooms)) { const want = new Set(req.rooms.map(String)); c.list = c.list.filter(x => want.has(String(x.t.room))); } // ออกบิลเฉพาะห้องที่เลือก
   const due = dueDate_(month, s.dueDay);
   const fresh = c.list.filter(x => !x.ex), nos = reserveNos_('invSeq', 'INV', fresh.length);
@@ -698,7 +710,7 @@ function api_generateBills(req) {
       Object.assign(x.ex, { items: x.items, total: x.total, waterUnits: x.waterUnits, elecUnits: x.elecUnits, tenantName: x.t.name });
       writeBill_(x.ex);
     } else {
-      const nb = newBill_(x.t, KIND.MONTH, month, x.items, due, { waterUnits: x.waterUnits, elecUnits: x.elecUnits, no: nos[n++] });
+      const nb = newBill_(x.t, KIND.MONTH, month, x.items, due, Object.assign({ waterUnits: x.waterUnits, elecUnits: x.elecUnits, no: nos[n++] }, c.part ? { part: c.part, title: 'บิล' + PART_L[c.part] + ' ' + monthLabel_(c.part === 'util' && c.mode ? c.meterMonth : month) } : {}));
       if (tNotifyOn_('bill')) try { pushTenant_(x.t.id, lang => txt_(tx_(lang, 'billNew', { r: nb.room, t: billTitleL_(nb, lang), a: fmtNum_(nb.total), d: dateL_(nb.dueDate, lang) }))); } catch (e) {}
     }
   });
@@ -715,7 +727,7 @@ function api_shiftBillMonth(req) {
   const all = bills_(), meters = readAll_('Meters'), done = [], skipped = [];
   const list = all.filter(b => b.kind === KIND.MONTH && b.month === month && (!want || want.has(String(b.room))));
   list.forEach(b => {
-    const dup = all.filter(x => x.kind === KIND.MONTH && x.month === to && x.tenantId === b.tenantId)[0];
+    const dup = all.filter(x => x.kind === KIND.MONTH && x.month === to && x.tenantId === b.tenantId && partOverlap_(x.part || '', b.part || ''))[0];
     if (dup) { skipped.push(b.room + ' (มีบิล ' + monthLabel_(to) + ' อยู่แล้ว เลขที่ ' + dup.no + ')'); return; }
     const rec = meterOf_(meters, dm, b.room), tgt = meterOf_(meters, tm, b.room), ep = prevReading_(b.room, dm, meters); // ep = เลขเริ่มที่บิลนี้ใช้คิด
     // ไม่มีบิลเดือน to → เลขในหน้ามิเตอร์ tm ยังไม่ได้ใช้ออกบิลใด ๆ เขียนทับด้วยเลขของบิลนี้ได้ (เลขเริ่ม = เลขที่บิลนี้ใช้คิด → ยอดเท่าเดิม)

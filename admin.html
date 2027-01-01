@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=8.9">
+<link rel="stylesheet" href="app.css?v=9.0">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=8.9"></script>
-<script src="docs.js?v=8.9"></script>
-<script src="printer.js?v=8.9"></script>
+<script src="common.js?v=9.0"></script>
+<script src="docs.js?v=9.0"></script>
+<script src="printer.js?v=9.0"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -110,7 +110,7 @@ const BADV = () => (S().billMode || '') === 'advance';
 const billMonthOf = m => BADV() ? addMonthStr(m, 1) : m;
 const billIssuedFor = m => D.bills.some(b => b.kind === 'รายเดือน' && b.month === billMonthOf(m));
 // หน้าจดมิเตอร์เรียกตาม "บิลเดือน" (แบบล่วงหน้า: จดเลขต้น ธ.ค. → หน้า "บิล ธ.ค." ข้อมูลเก็บเป็นหน่วยที่ใช้ พ.ย.)
-function meterDefMonth() { const cm = curMonth(); if (!BADV()) return cm; const pm = addMonthStr(cm, -1), need = meterRooms(pm).length, got = D.bills.filter(b => b.kind === 'รายเดือน' && b.month === cm).length; return need && got >= need ? cm : pm; }
+function meterDefMonth() { const cm = curMonth(); if (!BADV()) return cm; const pm = addMonthStr(cm, -1), need = meterRooms(pm).length, got = new Set(D.bills.filter(b => b.kind === 'รายเดือน' && b.month === cm).map(b => b.tenantId)).size; return need && got >= need ? cm : pm; }
 const meterTitle = m => BADV() ? 'บิล ' + fmtMonth(billMonthOf(m)) : fmtMonth(m);
 const meterTitleS = m => BADV() ? 'บิล ' + fmtMonthS(billMonthOf(m)) : fmtMonthS(m);
 const meterHint = m => BADV() ? `📅 จดเลขวันที่ 1 ${fmtMonthS(billMonthOf(m))} (หรือสิ้นเดือน ${fmtMonthS(m)}) → ออกบิล ${fmtMonthS(billMonthOf(m))} = ค่าเช่า ${fmtMonthS(billMonthOf(m))} + น้ำไฟที่ใช้ ${fmtMonthS(m)}` : '';
@@ -582,18 +582,21 @@ window.addEventListener('pagehide', () => {
 VIEWS.issue = m => {
   m = m || billMonthOf(meterDefMonth());
   setTimeout(async () => {
-    try { const j = await api('previewBills', { month: m }, true); issueRender(m, j.preview); }
+    try { const j = await api('previewBills', { month: m, part: UI.issuePart || '' }, true); issueRender(m, j.preview); }
     catch (e) { $('#issueBox').innerHTML = `<div class="card">${esc(e.message)}</div>`; }
   });
   return { title: 'ออกบิล ' + fmtMonth(m), sub: BADV() ? 'ค่าเช่า ' + fmtMonth(m) + ' + ค่าน้ำไฟ ' + fmtMonth(addMonthStr(m, -1)) : 'ตรวจยอดก่อนส่ง', back: 'meters/' + (BADV() ? addMonthStr(m, -1) : m), nav: 'bills', html: '<div id="issueBox" class="empty">กำลังคำนวณ…</div>' };
 };
 function issueRender(m, p) {
   const s = p.sum;
+  const pt = UI.issuePart || '', PL = { '': 'ค่าเช่า + น้ำไฟ (บิลเดียว)', util: 'เฉพาะค่าน้ำไฟ', rent: 'เฉพาะค่าเช่า' };
   $('#issueBox').outerHTML = `<div>
-    <div class="card" style="text-align:center"><div class="muted">พร้อมออกบิล</div><div class="big">${p.count} ห้อง</div><div class="muted">ยอดรวม <b style="color:var(--ink)">${money(p.total)} บาท</b>${p.updating ? ` · คำนวณใหม่ ${p.updating} บิล` : ''}</div></div>
+    <div class="card" style="padding:10px 12px"><div class="muted small" style="margin-bottom:6px">รูปแบบบิล</div><div class="segb">${Object.keys(PL).map(k => `<button class="${pt === k ? 'on' : ''}" onclick="UI.issuePart='${k}';render()">${PL[k]}</button>`).join('')}</div>
+      ${pt ? `<div class="muted small" style="margin-top:6px">${pt === 'util' ? 'ออกบิลเฉพาะค่าน้ำ + ค่าไฟ · ค่าเช่าออกเป็นอีกบิลได้ (เลือก "เฉพาะค่าเช่า")' : 'ออกบิลเฉพาะค่าเช่า (+ค่าส่วนกลาง) ไม่ต้องรอจดมิเตอร์ · ค่าน้ำไฟออกเป็นอีกบิล (เลือก "เฉพาะค่าน้ำไฟ")'}</div>` : ''}</div>
+    <div class="card" style="text-align:center"><div class="muted">พร้อมออกบิล${pt ? ' · ' + PL[pt] : ''}</div><div class="big">${p.count} ห้อง</div><div class="muted">ยอดรวม <b style="color:var(--ink)">${money(p.total)} บาท</b>${p.updating ? ` · คำนวณใหม่ ${p.updating} บิล` : ''}</div></div>
     ${p.missing.length ? `<div class="card" style="background:var(--warn-soft);border:0"><b style="color:var(--warn)">⚠ ยังจดมิเตอร์${p.meterMonth && p.meterMonth !== m ? 'เดือน ' + fmtMonth(p.meterMonth) : ''} ครบ ${p.missing.length} ห้อง</b><div class="muted small">ห้อง ${p.missing.join(', ')} — ต้องมีทั้งเลขครั้งก่อนและเลขล่าสุด · จะยังไม่ออกบิลให้ห้องเหล่านี้</div><button class="btn sm" style="margin-top:6px" onclick="go('meters/${p.meterMonth || m}')">กลับไปจด</button></div>` : ''}
     ${p.warnings.map(w => `<div class="card" style="background:var(--bad-soft);border:0"><b style="color:var(--bad)">⚠ ห้อง ${esc(w.room)}</b><div class="small">${esc(w.text)} · ตรวจเลขมิเตอร์อีกครั้ง</div></div>`).join('')}
-    ${p.skipped.length ? `<div class="muted small" style="margin-bottom:10px">ข้าม ${p.skipped.length} ห้องที่บิลเดือนนี้ชำระแล้ว/รออนุมัติ</div>` : ''}
+    ${p.skipped.length ? `<div class="muted small" style="margin-bottom:10px">ข้าม ${p.skipped.length} ห้อง (${esc(p.skipped.join(', '))}) · บิลส่วนนี้ของเดือนนี้ชำระแล้ว/รออนุมัติ หรือออกเป็นบิลรูปแบบอื่นไว้แล้ว</div>` : ''}
     <div class="card"><h4>สรุป</h4>
       <div class="line"><span>ค่าเช่า</span><span>${money(s.rent)}</span></div>
       <div class="line"><span>ค่าน้ำ (รวม ${money(s.waterUnits)} หน่วย)</span><span>${money(s.water)}</span></div>
@@ -613,7 +616,7 @@ function isCount() { const n = document.querySelectorAll('.isRoom:checked').leng
 async function doIssue(m) {
   const cb = [...document.querySelectorAll('.isRoom')], rooms = cb.length ? cb.filter(c => c.checked).map(c => c.value) : undefined;
   if (rooms && !rooms.length) return uiAlert('เลือกห้องที่จะออกบิลก่อน');
-  const j = await act('generateBills', rooms ? { month: m, rooms } : { month: m });
+  const pt = UI.issuePart || '', j = await act('generateBills', Object.assign(rooms ? { month: m, rooms } : { month: m }, pt ? { part: pt } : {}));
   UI.billMonth = m; UI.billSeg = 'all'; go('bills');
   toast(`ออกบิลแล้ว ${j.result.created} ห้อง${j.result.updated ? ' · คำนวณใหม่ ' + j.result.updated : ''}`);
 }
@@ -1038,7 +1041,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '8.7';
+const APP_FRONT = '9.0';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
