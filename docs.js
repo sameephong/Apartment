@@ -321,6 +321,10 @@ function dBillTitleEn(x) {
 }
 function dPayEn(m) { return ({ 'โอน/พร้อมเพย์': 'Bank transfer / PromptPay', 'เงินสด': 'Cash', 'หักเงินมัดจำ': 'Deducted from deposit', 'โอน': 'Bank transfer', 'พร้อมเพย์': 'PromptPay' })[m] || dItemEn(m); }
 function dDateEn(v) { v = String(v || '').slice(0, 10); return /^\d{4}-\d\d-\d\d$/.test(v) ? (+v.slice(8)) + ' ' + DMON_EN[+v.slice(5, 7) - 1] + ' ' + v.slice(0, 4) : '-'; }
+// QR พร้อมเพย์เป็นรูป (ใส่ในใบแจ้งหนี้ได้ทันที · บันทึก PDF/รูปติดไปด้วย)
+function dQRData(text, size) {
+  try { if (!window.QRCode) return ''; const d = document.createElement('div'); new QRCode(d, { text, width: size, height: size, correctLevel: QRCode.CorrectLevel.M }); const c = d.querySelector('canvas'); return c ? c.toDataURL('image/png') : ''; } catch (e) { return ''; }
+}
 // ใบแจ้งหนี้ / ใบเสร็จรับเงิน A4 (บิลทุกแบบ รวมบิลค่าใช้จ่ายเพิ่มเติมที่ออกให้ใครก็ได้)
 function docInvoice(d) {
   const x = d.bill, b = d.b || {}, paid = x.status === 'ชำระแล้ว', EN = d.lang === 'en', n2 = n => Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -345,7 +349,8 @@ function docInvoice(d) {
       <tr><td style="padding-top:12px;font-weight:700;font-size:19px">${L.total}</td><td style="padding-top:12px;font-weight:700;font-size:19px;text-align:right">${n2(x.total)} ${L.baht}</td></tr></table>
     <div style="font-size:13.5px;margin-top:2px">${L.words} <b>${dEsc(words)}</b></div>
     ${x.note ? `<p style="color:#444;margin:10px 0 0">${L.note}: ${dEsc(x.note)}</p>` : ''}
-    ${!paid ? `<div class="dbox"><b>${L.pay}</b>${d.pay && d.pay.promptpay ? `<br>PromptPay: ${dEsc(d.pay.promptpay)}` : ''}${d.pay && d.pay.bank ? `<br>${dEsc(d.pay.bank)}` : ''}${d.pay && d.pay.cash && !EN ? `<br>${dEsc(d.pay.cash)}` : ''}</div>` : ''}
+    ${!paid ? (() => { const pp = d.pay && d.pay.promptpay, qr = pp && +x.total > 0 && typeof promptPayPayload === 'function' ? dQRData(promptPayPayload(pp, +x.total), 240) : '';
+      return `<div class="dbox" style="display:flex;gap:16px;align-items:center;justify-content:space-between"><div><b>${L.pay}</b>${pp ? `<br>PromptPay: ${dEsc(pp)}` : ''}${d.pay && d.pay.bank ? `<br>${dEsc(d.pay.bank)}` : ''}${d.pay && d.pay.cash && !EN ? `<br>${dEsc(d.pay.cash)}` : ''}</div>${qr ? `<div style="text-align:center;flex:none"><img src="${qr}" alt="QR" style="width:132px;height:132px;display:block;margin:0 auto;image-rendering:pixelated"><div style="font-size:12px;margin-top:4px">${EN ? 'Scan to pay' : 'สแกนจ่าย'} PromptPay<br><b>${n2(x.total)} ${L.baht}</b></div></div>` : ''}</div>`; })() : ''}
     <div class="dsig" style="margin-top:46px;line-height:2"><div>${L.sign} ${dots}<br>( ${dots} )<br>${paid ? L.recv : L.issued}<br>${L.date} ......../......../........</div>
       <div>${L.sign} ${dots}<br>( ${dots} )<br>${L.ten}<br>${L.date} ......../......../........</div></div>
   </div></div></div>`;

@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9.3">
+<link rel="stylesheet" href="app.css?v=9.4">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=9.3"></script>
-<script src="docs.js?v=9.3"></script>
-<script src="printer.js?v=9.3"></script>
+<script src="common.js?v=9.4"></script>
+<script src="docs.js?v=9.4"></script>
+<script src="printer.js?v=9.4"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -95,7 +95,7 @@ function comboFrom(parts) {
   const st = paidAll ? 'ชำระแล้ว' : parts.some(p => p.status === 'รออนุมัติ') ? 'รออนุมัติ' : 'รอชำระ', unpaid = parts.filter(p => p.status !== 'ชำระแล้ว');
   const last = parts.filter(p => p.paidDate).sort((a, b) => b.paidDate.localeCompare(a.paidDate))[0] || {};
   return { id: comboKey(f), _combo: parts, _partial: !paidAll && paidSome, kind: 'รายเดือน', month: f.month, room: f.room, tenantId: f.tenantId, tenantName: f.tenantName,
-    title: 'บิลรวม ' + fmtMonth(f.month), no: parts.map(p => p.no).join(' + '), items, total: parts.reduce((a, p) => a + +p.total, 0), status: st,
+    title: 'บิลรวม ' + fmtMonth(f.month), no: parts.map(p => p.no).join(' + '), createdAt: parts.map(p => p.createdAt).filter(Boolean).sort().slice(-1)[0] || '', items, total: parts.reduce((a, p) => a + +p.total, 0), status: st,
     dueDate: (unpaid.length ? unpaid : parts).map(p => p.dueDate).filter(Boolean).sort()[0] || '', receiptNo: parts.map(p => p.receiptNo).filter(Boolean).join(' + '),
     paidDate: last.paidDate || '', payMethod: [...new Set(parts.map(p => p.payMethod).filter(Boolean))].join(' + '), paidAmount: parts.reduce((a, p) => a + (+p.paidAmount || 0), 0),
     createdBy: [...new Set(parts.map(p => p.createdBy).filter(Boolean))].join(', '), paidBy: [...new Set(parts.map(p => p.paidBy).filter(Boolean))].join(', '),
@@ -722,7 +722,8 @@ function comboSheet(id) {
     <div class="muted small" style="margin:4px 0 6px">บิลย่อยในบิลรวมนี้</div>
     ${c._combo.map(b => `<div class="line tap" onclick="billSheet(${q(b.id)})"><span>${esc(billTitle(b))} <span class="muted small">${esc(b.no)}</span></span><span>${money(b.total)} ${statusPill(b)}</span></div>`).join('')}
     <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">${c.status !== 'ชำระแล้ว' ? `<button class="btn ok" style="flex:1" onclick="comboPay(${q(id)})">💵 รับเงินรวม ${money(c._combo.filter(b => b.status !== 'ชำระแล้ว').reduce((a, b) => a + +b.total, 0))}</button>` : ''}
-      <button class="btn" style="flex:1" onclick="billA4(${q(id)})">🧾 ${c.status === 'ชำระแล้ว' ? 'ใบเสร็จ' : 'ใบแจ้งหนี้'} A4 / รูป</button><button class="btn" style="flex:1" onclick="comboShare(${q(id)})">📤 ส่ง LINE</button></div>`);
+      <button class="btn" style="flex:1" onclick="billA4(${q(id)})">🧾 ${c.status === 'ชำระแล้ว' ? 'ใบเสร็จ' : 'ใบแจ้งหนี้'} A4 / รูป</button><button class="btn" style="flex:1" onclick="comboShare(${q(id)})">📤 ส่ง LINE</button><button class="btn" style="flex:1" onclick="rpSheet(${q(id)})">🖨 ใบ 58 มม.</button></div>
+    ${c.status !== 'ชำระแล้ว' && S().promptpay ? '<div class="muted small" style="margin-top:6px">ใบแจ้งหนี้ A4 มี QR พร้อมเพย์ยอดรวม · กด “บันทึกรูป” แล้วส่งรูปให้ผู้เช่าทาง LINE ได้เลย</div>' : ''}`);
 }
 function comboPay(id) {
   const c = comboById(id); if (!c) return; const un = c._combo.filter(b => b.status !== 'ชำระแล้ว'); if (!un.length) return uiAlert('บิลรวมนี้ชำระครบแล้ว');
