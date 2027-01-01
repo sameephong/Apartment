@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=8.8">
+<link rel="stylesheet" href="app.css?v=8.9">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=8.8"></script>
-<script src="docs.js?v=8.8"></script>
-<script src="printer.js?v=8.8"></script>
+<script src="common.js?v=8.9"></script>
+<script src="docs.js?v=8.9"></script>
+<script src="printer.js?v=8.9"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -416,7 +416,31 @@ function mStray(m) {
 function mNoStart(m) {
   return meterAllRooms(m).map(t => t.room).filter(r => { const rec = meterRec(m, r), pv = prevReading(r, m); return ['water', 'elec'].some(u => pv[u] === '' && mHas(rec, u + 'Cur')); });
 }
+// เดือนข้อมูลที่ควรเป็นตามวันที่จด: จดวันที่ 20 ขึ้นไป = หน่วยของเดือนนั้น · จดต้นเดือน = หน่วยของเดือนก่อน
+const mDataMonthOf = d => +d.slice(8, 10) >= 20 ? d.slice(0, 7) : addMonthStr(d.slice(0, 7), -1);
+function mMisdated(m) {
+  if (!BADV()) return [];
+  return D.rooms.map(r => r.room).filter(r => { const a = meterRec(m, r); if (!a || !/^\d{4}-\d\d-\d\d$/.test(a.readDate || '') || !(mHas(a, 'waterCur') || mHas(a, 'elecCur'))) return false;
+    const to = mDataMonthOf(a.readDate); if (to === m) return false; const b = meterRec(to, r); return !mHas(b, 'waterCur') && !mHas(b, 'elecCur'); }).sort(repSort);
+}
+async function mFixMisdated(m) {
+  const rs = mMisdated(m); if (!rs.length) return;
+  const by = {}; rs.forEach(r => { const to = mDataMonthOf(meterRec(m, r).readDate); (by[to] = by[to] || []).push(r); });
+  if (!await uiConfirm(Object.keys(by).map(to => `ย้ายห้อง ${by[to].join(', ')} ไปหน้า "${meterTitleS(to)}"`).join('\n') + `\n(ย้ายเลขครั้งนี้ + วันที่จด · เลขเริ่มของหน้านี้ไม่เปลี่ยน)`, 'ย้ายเลย')) return;
+  const bt = $('#mMdBtn'); if (bt) { bt.disabled = true; bt.textContent = 'กำลังย้าย…'; }
+  try {
+    for (const to of Object.keys(by)) await api('saveMeters', { month: to, rows: by[to].map(r => { const a = meterRec(m, r); return { room: r, waterCur: a.waterCur, elecCur: a.elecCur, readDate: a.readDate }; }) }, true);
+    await api('saveMeters', { month: m, rows: rs.map(r => ({ room: r, waterCur: '', elecCur: '', readDate: '' })) }, true);
+    await refresh(); toast('ย้ายแล้ว ' + rs.length + ' ห้อง');
+  } catch (e) { uiAlert('ย้ายไม่สำเร็จ: ' + e.message); if (bt) { bt.disabled = false; bt.textContent = 'ลองอีกครั้ง'; } }
+}
 function mStrayCard(m) {
+  const md = mMisdated(m);
+  if (md.length) { const d = meterRec(m, md[0]).readDate, to = mDataMonthOf(d);
+    return `<div class="card" style="background:var(--warn-soft);border:0"><b>⚠ ${md.length} ห้องในหน้านี้ใส่เลขที่จดวันที่ ${esc(fmtDate(d))} ซึ่งควรอยู่หน้า "${meterTitleS(to)}"</b><div class="small" style="margin:4px 0 8px">ห้อง ${esc(md.join(', '))} · มักเกิดจากวางเลขผิดหน้า กดปุ่มเพื่อย้ายไปหน้าที่ถูก (ยอดในบิลที่ออกไปแล้วไม่เปลี่ยน)</div><button class="btn pri" id="mMdBtn" onclick="mFixMisdated('${m}')">ย้ายไปหน้าที่ถูก (${md.length} ห้อง)</button></div>` + mStrayCard2(m); }
+  return mStrayCard2(m);
+}
+function mStrayCard2(m) {
   const rs = mStray(m), ns = rs.length ? [] : mNoStart(m); let h = '';
   if (rs.length) h += `<div class="card" style="background:var(--warn-soft);border:0"><b>⚠ พบเลขมิเตอร์ ${rs.length} ห้องที่บันทึกไปอยู่หน้า "${meterTitleS(addMonthStr(m, 1))}"</b><div class="small" style="margin:4px 0 8px">ห้อง ${esc(rs.join(', '))} · เป็นเลขที่กรอกในหน้านี้ (ทั้งเลขเริ่มและเลขครั้งนี้) แต่ระบบเก็บผิดหน้า กดปุ่มเพื่อย้ายกลับมาหน้านี้</div><button class="btn pri" id="mStrayBtn" onclick="mFixStray('${m}')">ย้ายกลับมาหน้านี้ (${rs.length} ห้อง)</button></div>`;
   if (ns.length) h += `<div class="card" style="background:#eef4ff;border:0"><b>ห้องที่ยังไม่มีเลขเริ่ม แต่กรอกเลขไว้ในช่อง "ครั้งนี้" · ${esc(ns.join(', '))}</b><div class="small" style="margin:4px 0 8px">ถ้าเลขนั้นคือ<b>เลขเริ่ม</b> (เลขตอนเข้าอยู่ / ครั้งก่อน) กดปุ่มด้านล่าง ระบบจะย้ายไปเป็นเลขเริ่มให้ แล้วค่อยกรอกเลขครั้งนี้ใหม่ · หรือกด “↩ เป็นเลขเริ่ม” ใต้ช่องของแต่ละห้อง</div><button class="btn" id="mNsBtn" onclick="mToStart('${m}')">ย้ายเป็นเลขเริ่มทั้งหมด (${ns.length} ห้อง)</button></div>`;
@@ -507,7 +531,7 @@ function mPasteSheet(m) {
 function mPasteCheck() {
   const m = MP.m, over = $('#mpOver').checked, rooms = new Set(D.rooms.map(r => r.room)), seen = {};
   MP.rows = ($('#mpTx').value || '').split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => {
-    const room = (l.match(/^\s*(\d{2,4})/) || [])[1], w = (l.match(/น\S*\s*([\d.]+)/) || [])[1], e = (l.match(/ฟ\S*\s*([\d.]+)/) || [])[1];
+    const room = (l.match(/^\s*(\d{2,4})/) || [])[1], w = (l.match(/น[^\d\s]*\s*([\d.]+)/) || [])[1], e = (l.match(/ฟ[^\d\s]*\s*([\d.]+)/) || [])[1];
     const o = { line: l, room, w: w != null ? +w : null, e: e != null ? +e : null, ok: false, why: '' };
     if (!room) o.why = 'อ่านเลขห้องไม่ได้'; else if (!rooms.has(room)) o.why = 'ไม่มีห้องนี้'; else if (seen[room]) o.why = 'ซ้ำ'; else if (o.w == null && o.e == null) o.why = 'ไม่พบเลข น / ฟ';
     else { seen[room] = 1; const pv = prevReading(room, m), rec = meterRec(m, room) || {}, has = k => rec[k] !== '' && rec[k] != null;
