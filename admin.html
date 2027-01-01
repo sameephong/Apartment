@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9.0">
+<link rel="stylesheet" href="app.css?v=9.1">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=9.0"></script>
-<script src="docs.js?v=9.0"></script>
-<script src="printer.js?v=9.0"></script>
+<script src="common.js?v=9.1"></script>
+<script src="docs.js?v=9.1"></script>
+<script src="printer.js?v=9.1"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -604,19 +604,27 @@ function issueRender(m, p) {
       ${s.common ? `<div class="line"><span>ค่าส่วนกลาง</span><span>${money(s.common)}</span></div>` : ''}
       ${s.other ? `<div class="line"><span>รายการเพิ่มเติม</span><span>${money(s.other)}</span></div>` : ''}
       <div class="line tot"><span>รวม</span><span>${money(p.total)} บาท</span></div></div>
+    <div class="card" style="padding:10px 12px"><div class="row" style="gap:10px;flex-wrap:nowrap"><b style="white-space:nowrap">📅 วันครบกำหนดชำระ</b><input type="date" id="isDue" value="${esc(UI.issueDue || p.due || '')}" onchange="UI.issueDue=this.value" style="flex:1;min-width:0"></div>
+      <div class="muted small" style="margin-top:4px">ค่าเริ่มต้นตามตั้งค่า${p.due ? ' (' + fmtDate(p.due) + ')' : ''} · เปลี่ยนได้เฉพาะบิลรอบนี้ · ตั้งค่าถาวรได้ที่ ตั้งค่า › วันครบกำหนด</div>
+      <div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap">${[5, 7, 10, 15].map(d => `<button class="btn sm" onclick="isDueSet(${d})">วันที่ ${d}</button>`).join('')}<button class="btn sm" onclick="isDueSet(0)">+7 วันจากวันนี้</button></div></div>
     <p class="muted small">ผู้เช่าจะเห็นบิลในแอปทันที · ส่ง LINE รายห้องได้จากหน้าบิล</p>
     ${(p.rows || []).length ? `<div class="card"><div class="row" style="margin-bottom:4px"><h4 style="margin:0;flex:1">เลือกห้องที่จะออกบิล</h4><a class="small tap" onclick="isAll(true)">เลือกทั้งหมด</a> · <a class="small tap" onclick="isAll(false)">ไม่เลือก</a></div>
       <div class="muted small" style="margin-bottom:6px">ห้องที่จดมิเตอร์ครบแล้ว · ห้องที่ยังจดไม่ครบออกบิลทีหลังได้</div>
       ${p.rows.map(r => `<label class="line tap" style="cursor:pointer"><span><input type="checkbox" class="isRoom" value="${esc(r.room)}" checked onchange="isCount()" style="width:18px;height:18px;vertical-align:-3px;margin-right:8px"><b>${esc(r.room)}</b> <span class="muted small">${esc((r.name || '').split(' ')[0])}${r.update ? ' · คำนวณใหม่' : ''}</span></span><span>${money(r.total)}</span></label>`).join('')}</div>` : ''}
     ${p.count ? `<button class="btn pri blk lg" id="isBtn" onclick="doIssue('${m}')">ออกบิล ${p.count} ห้อง</button>` : '<div class="empty">ไม่มีบิลที่ต้องออก</div>'}</div>`;
 }
+// ปุ่มลัดวันครบกำหนด: วันที่ d ของเดือนที่ออกบิล (ถ้าเลยมาแล้ว → เดือนถัดไป) · 0 = อีก 7 วัน
+function isDueSet(d) { const el = $('#isDue'); if (!el) return; let v;
+  if (!d) v = addDaysStr(today(), 7); else { const m = today().slice(0, 7); v = m + '-' + String(d).padStart(2, '0'); if (v < today()) v = addMonthStr(m, 1) + '-' + String(d).padStart(2, '0'); }
+  el.value = v; UI.issueDue = v; }
 function isAll(on) { document.querySelectorAll('.isRoom').forEach(c => { c.checked = on; }); isCount(); }
 function isCount() { const n = document.querySelectorAll('.isRoom:checked').length, b = $('#isBtn'); if (b) { b.textContent = n ? 'ออกบิล ' + n + ' ห้อง' : 'เลือกห้องก่อน'; b.disabled = !n; } 
 }
 async function doIssue(m) {
   const cb = [...document.querySelectorAll('.isRoom')], rooms = cb.length ? cb.filter(c => c.checked).map(c => c.value) : undefined;
   if (rooms && !rooms.length) return uiAlert('เลือกห้องที่จะออกบิลก่อน');
-  const pt = UI.issuePart || '', j = await act('generateBills', Object.assign(rooms ? { month: m, rooms } : { month: m }, pt ? { part: pt } : {}));
+  const pt = UI.issuePart || '', due = ($('#isDue') || {}).value || '', j = await act('generateBills', Object.assign(rooms ? { month: m, rooms } : { month: m }, pt ? { part: pt } : {}, due ? { dueDate: due } : {}));
+  UI.issueDue = '';
   UI.billMonth = m; UI.billSeg = 'all'; go('bills');
   toast(`ออกบิลแล้ว ${j.result.created} ห้อง${j.result.updated ? ' · คำนวณใหม่ ' + j.result.updated : ''}`);
 }
@@ -1041,7 +1049,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '9.0';
+const APP_FRONT = '9.1';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม

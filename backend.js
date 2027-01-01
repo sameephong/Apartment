@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '9.0';
+const APP_VER = '9.1';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -695,6 +695,7 @@ function api_previewBills(req) {
   return { preview: {
     count: c.list.length, total: round2_(c.list.reduce((a, x) => a + x.total, 0)), sum,
     updating: c.list.filter(x => x.ex).length, missing: c.missing, skipped: c.skipped, warnings: c.warnings, meterMonth: c.meterMonth, mode: c.mode, part: c.part,
+    due: billDue_(String(req.month || ''), getSettings_()),
     rows: c.list.map(x => ({ room: x.t.room, name: x.t.name, total: x.total, update: !!x.ex })),
   } };
 }
@@ -702,12 +703,12 @@ function api_previewBills(req) {
 function api_generateBills(req) {
   const month = String(req.month || ''), c = computeMonth_(month, req.part), s = getSettings_();
   if (Array.isArray(req.rooms)) { const want = new Set(req.rooms.map(String)); c.list = c.list.filter(x => want.has(String(x.t.room))); } // ออกบิลเฉพาะห้องที่เลือก
-  const due = dueDate_(month, s.dueDay);
+  const due = isDate_(String(req.dueDate || '')) ? String(req.dueDate) : billDue_(month, s); // ตั้งวันครบกำหนดเองได้ตอนออกบิล
   const fresh = c.list.filter(x => !x.ex), nos = reserveNos_('invSeq', 'INV', fresh.length);
   let n = 0;
   c.list.forEach(x => {
     if (x.ex) {
-      Object.assign(x.ex, { items: x.items, total: x.total, waterUnits: x.waterUnits, elecUnits: x.elecUnits, tenantName: x.t.name });
+      Object.assign(x.ex, { items: x.items, total: x.total, waterUnits: x.waterUnits, elecUnits: x.elecUnits, tenantName: x.t.name }, isDate_(String(req.dueDate || '')) ? { dueDate: due } : {});
       writeBill_(x.ex);
     } else {
       const nb = newBill_(x.t, KIND.MONTH, month, x.items, due, Object.assign({ waterUnits: x.waterUnits, elecUnits: x.elecUnits, no: nos[n++] }, c.part ? { part: c.part, title: 'บิล' + PART_L[c.part] + ' ' + monthLabel_(c.part === 'util' && c.mode ? c.meterMonth : month) } : {}));
@@ -2200,6 +2201,11 @@ function dayDiff_(a, b) { return Math.round((utc_(b) - utc_(a)) / 864e5); }
 function daysInMonth_(month) { return new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate(); }
 function monthEnd_(month) { return month + '-' + pad2_(daysInMonth_(month)); }
 function monthLabel_(month) { return TH_MS[+month.slice(5, 7) - 1] + ' ' + String(+month.slice(0, 4) + 543).slice(2); }
+// วันครบกำหนดเริ่มต้นของบิลรายเดือน: แบบเก็บล่วงหน้า = วันที่ dueDay ของเดือนบิล (บิล ม.ค. → 5 ม.ค.) · แบบเดิม = เดือนถัดไป
+function billDue_(month, s) {
+  if (s.billMode !== 'advance') return dueDate_(month, s.dueDay);
+  return month + '-' + pad2_(Math.min(Math.max(1, Number(s.dueDay) || 5), daysInMonth_(month)));
+}
 function dueDate_(month, dueDay) {
   const next = addMonths_(month + '-01', 1).slice(0, 7);
   return next + '-' + pad2_(Math.min(Math.max(1, Number(dueDay) || 5), daysInMonth_(next)));
