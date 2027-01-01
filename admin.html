@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9.2">
+<link rel="stylesheet" href="app.css?v=9.3">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=9.2"></script>
-<script src="docs.js?v=9.2"></script>
-<script src="printer.js?v=9.2"></script>
+<script src="common.js?v=9.3"></script>
+<script src="docs.js?v=9.3"></script>
+<script src="printer.js?v=9.3"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -81,7 +81,33 @@ function tenantUrl(room) { return new URL(withB('tenant.html' + (room ? '?room='
 const active = () => D.tenants.filter(t => t.status === 'อยู่');
 const tenantOf = room => D.tenants.find(t => t.room === room && t.status === 'อยู่');
 const tenantById = id => D.tenants.find(t => t.id === id);
-const billById = id => D.bills.find(b => b.id === id);
+const billById = id => String(id || '').startsWith('C|') ? comboById(id) : D.bills.find(b => b.id === id);
+/* ---------- บิลรวม: บิลค่าเช่า + บิลน้ำไฟ ของห้องเดียวกัน เดือนเดียวกัน (ส่วนที่ไม่มีใส่ 0) ---------- */
+const comboKey = b => 'C|' + b.month + '|' + (b.tenantId || b.room);
+function comboFrom(parts) {
+  const f = parts[0], ord = { rent: 0, advuse: 1, water: 2, elec: 3, common: 4 }, items = [];
+  parts.forEach(p => (p.items || []).forEach(i => items.push(Object.assign({}, i))));
+  if (!items.some(i => i.k === 'rent')) items.push({ l: 'ค่าเช่าห้อง ' + fmtMonthS(f.month), a: 0, k: 'rent' });
+  if (!items.some(i => i.k === 'water')) items.push({ l: 'ค่าน้ำ', a: 0, k: 'water' });
+  if (!items.some(i => i.k === 'elec')) items.push({ l: 'ค่าไฟ', a: 0, k: 'elec' });
+  items.sort((a, b) => (ord[a.k] ?? 9) - (ord[b.k] ?? 9));
+  const paidAll = parts.every(p => p.status === 'ชำระแล้ว'), paidSome = parts.some(p => p.status === 'ชำระแล้ว');
+  const st = paidAll ? 'ชำระแล้ว' : parts.some(p => p.status === 'รออนุมัติ') ? 'รออนุมัติ' : 'รอชำระ', unpaid = parts.filter(p => p.status !== 'ชำระแล้ว');
+  const last = parts.filter(p => p.paidDate).sort((a, b) => b.paidDate.localeCompare(a.paidDate))[0] || {};
+  return { id: comboKey(f), _combo: parts, _partial: !paidAll && paidSome, kind: 'รายเดือน', month: f.month, room: f.room, tenantId: f.tenantId, tenantName: f.tenantName,
+    title: 'บิลรวม ' + fmtMonth(f.month), no: parts.map(p => p.no).join(' + '), items, total: parts.reduce((a, p) => a + +p.total, 0), status: st,
+    dueDate: (unpaid.length ? unpaid : parts).map(p => p.dueDate).filter(Boolean).sort()[0] || '', receiptNo: parts.map(p => p.receiptNo).filter(Boolean).join(' + '),
+    paidDate: last.paidDate || '', payMethod: [...new Set(parts.map(p => p.payMethod).filter(Boolean))].join(' + '), paidAmount: parts.reduce((a, p) => a + (+p.paidAmount || 0), 0),
+    createdBy: [...new Set(parts.map(p => p.createdBy).filter(Boolean))].join(', '), paidBy: [...new Set(parts.map(p => p.paidBy).filter(Boolean))].join(', '),
+    waterUnits: parts.map(p => p.waterUnits).find(v => v !== '' && v != null) ?? '', elecUnits: parts.map(p => p.elecUnits).find(v => v !== '' && v != null) ?? '' };
+}
+// บิลรายเดือนทั้งหมด → รวมเป็นบิลรวมต่อห้อง/เดือน · บิลอื่น (แรกเข้า ย้ายออก บิลพิเศษ) แสดงตามเดิม
+function comboAll(pool) {
+  const g = {}, out = [];
+  pool.forEach(b => { if (b.kind !== 'รายเดือน') { out.push(b); return; } (g[comboKey(b)] = g[comboKey(b)] || []).push(b); });
+  return Object.values(g).map(comboFrom).concat(out);
+}
+function comboById(id) { const parts = D.bills.filter(b => b.kind === 'รายเดือน' && comboKey(b) === id); return parts.length ? comboFrom(parts) : null; }
 function advLeft(t) { const used = D.bills.filter(b => b.tenantId === t.id).reduce((a, b) => a + (b.items || []).filter(i => i.k === 'advuse').reduce((x, i) => x - (+i.a || 0), 0), 0); return Math.max(0, (+t.advanceRent || 0) - used); }
 const isOverdue = b => b.status === 'รอชำระ' && b.dueDate < today();
 const openBills = () => D.bills.filter(b => b.status !== 'ชำระแล้ว');
@@ -688,9 +714,42 @@ async function delBill(id) { if (!await uiConfirm('ลบบิลนี้?')) 
 /* ---------- O8 รายการบิล ---------- */
 // แยกช่องบิล: รวมบิล (ทั้งหมด) · บิลค่าเช่า · บิลน้ำไฟ
 const billTypeOk = b => { const t = UI.billType || 'all'; return t === 'all' || (b.part || '') === t; };
+function comboSheet(id) {
+  const c = comboById(id); if (!c) return;
+  openSheet(`<h3>📋 ${esc(c.title)}</h3><div class="muted small">ห้อง ${esc(c.room)} · ${esc(c.tenantName || '')} · รวม ${c._combo.length} บิล</div>
+    <div class="row" style="margin:8px 0">${statusPill(c)}${c._partial ? ' <span class="pl">จ่ายแล้วบางส่วน</span>' : ''}<span class="muted small">ครบกำหนด ${fmtDate(c.dueDate)}</span></div>
+    <div class="card">${c.items.map(i => `<div class="line"><span>${esc(i.l)}</span><span>${money(i.a)}</span></div>`).join('')}<div class="line tot"><span>รวมทั้งสิ้น</span><span>${money(c.total)} บาท</span></div></div>
+    <div class="muted small" style="margin:4px 0 6px">บิลย่อยในบิลรวมนี้</div>
+    ${c._combo.map(b => `<div class="line tap" onclick="billSheet(${q(b.id)})"><span>${esc(billTitle(b))} <span class="muted small">${esc(b.no)}</span></span><span>${money(b.total)} ${statusPill(b)}</span></div>`).join('')}
+    <div class="row" style="margin-top:12px;gap:8px;flex-wrap:wrap">${c.status !== 'ชำระแล้ว' ? `<button class="btn ok" style="flex:1" onclick="comboPay(${q(id)})">💵 รับเงินรวม ${money(c._combo.filter(b => b.status !== 'ชำระแล้ว').reduce((a, b) => a + +b.total, 0))}</button>` : ''}
+      <button class="btn" style="flex:1" onclick="billA4(${q(id)})">🧾 ${c.status === 'ชำระแล้ว' ? 'ใบเสร็จ' : 'ใบแจ้งหนี้'} A4 / รูป</button><button class="btn" style="flex:1" onclick="comboShare(${q(id)})">📤 ส่ง LINE</button></div>`);
+}
+function comboPay(id) {
+  const c = comboById(id); if (!c) return; const un = c._combo.filter(b => b.status !== 'ชำระแล้ว'); if (!un.length) return uiAlert('บิลรวมนี้ชำระครบแล้ว');
+  openSheet(`<h3>💵 รับเงินบิลรวม · ห้อง ${esc(c.room)}</h3><div class="card">${un.map(b => `<div class="line"><span>${esc(billTitle(b))}</span><span>${money(b.total)}</span></div>`).join('')}<div class="line tot"><span>รวม</span><span>${money(un.reduce((a, b) => a + +b.total, 0))} บาท</span></div></div>
+    <div class="fl">รับเงินทาง</div><div class="segb" id="cpM"><button class="on" data-v="โอน/พร้อมเพย์" onclick="segPick(this)">🏦 โอน / พร้อมเพย์</button><button data-v="เงินสด" onclick="segPick(this)">💵 เงินสด</button></div>
+    <label class="f">วันที่รับเงิน<input type="date" id="cpD" value="${today()}"></label>
+    <label class="f">หมายเหตุ<input id="cpN" placeholder="ไม่บังคับ"></label>
+    <button class="btn ok blk lg" id="cpGo" onclick="comboPayGo(${q(id)})">✓ บันทึกรับเงิน + ออกใบเสร็จ (${un.length} บิล)</button>`);
+}
+async function comboPayGo(id) {
+  const c = comboById(id), un = c ? c._combo.filter(b => b.status !== 'ชำระแล้ว') : []; if (!un.length) return closeSheet();
+  const m = ($('#cpM .on') || {}).dataset ? $('#cpM .on').dataset.v : 'โอน/พร้อมเพย์', d = ($('#cpD') || {}).value || today(), n = (($('#cpN') || {}).value || '').trim(), bt = $('#cpGo');
+  if (bt) { bt.disabled = true; bt.textContent = 'กำลังบันทึก…'; }
+  try { for (const b of un) await api('recordPayment', { id: b.id, method: m, amount: b.total, paidDate: d, note: n ? n + ' (บิลรวม)' : 'รับเงินบิลรวม' }, true);
+    await refresh(); toast('รับเงินบิลรวมห้อง ' + c.room + ' แล้ว'); comboSheet(id); }
+  catch (e) { uiAlert('บันทึกไม่สำเร็จ: ' + e.message); if (bt) { bt.disabled = false; bt.textContent = 'ลองอีกครั้ง'; } }
+}
+function comboShare(id, w) {
+  const c = comboById(id); if (!c) return; const paid = c.status === 'ชำระแล้ว';
+  const txt = `${paid ? 'ใบเสร็จ' : ''}${c.title} · ${S().apartmentName}\nห้อง ${c.room} คุณ${c.tenantName || ''}\n` + c.items.map(i => `${i.l} ${money(i.a)}`).join('\n') + `\nรวม ${money(c.total)} บาท` +
+    (paid ? `\nชำระแล้ว · เลขที่ ${c.receiptNo}` : `\nครบกำหนด ${fmtDate(c.dueDate)}` + (S().promptpay ? `\nพร้อมเพย์: ${S().promptpay}` : '') + (S().bankInfo ? `\n${S().bankInfo}` : '')) +
+    (FL().billLink ? '\n' + c._combo.map(b => `${billTitle(b)}: ${billUrl(b)}`).join('\n') : '');
+  (w ? t => lineTo(w, t) : openLine)(txt);
+}
 function billTypeBar(pool) {
-  const t = UI.billType || 'all', n = k => pool.filter(b => k === 'all' || (b.part || '') === k).length;
-  return `<div class="rpchips" style="margin-bottom:10px">${[['all', '📋 รวมบิล'], ['rent', '🏠 บิลค่าเช่า'], ['util', '💧 บิลน้ำไฟ']].map(([k, l]) => `<span class="chip ${t === k ? 'on' : ''}" onclick="UI.billType='${k}';render()">${l} · ${n(k)}</span>`).join('')}</div>`;
+  const t = UI.billType || 'all', n = k => k === 'all' ? comboAll(pool).length : pool.filter(b => (b.part || '') === k).length;
+  return `<div class="rpchips" style="margin-bottom:10px">${[['all', '📋 บิลรวม'], ['rent', '🏠 บิลค่าเช่า'], ['util', '💧 บิลน้ำไฟ']].map(([k, l]) => `<span class="chip ${t === k ? 'on' : ''}" onclick="UI.billType='${k}';render()">${l} · ${n(k)}</span>`).join('')}</div>`;
 }
 VIEWS.bills = () => {
   const months = [...new Set(D.bills.map(b => b.month))].sort().reverse();
@@ -699,8 +758,10 @@ VIEWS.bills = () => {
   const inMonth0 = D.bills.filter(b => mm === 'all' || b.month === mm), inMonth = inMonth0.filter(billTypeOk), mb = inMonth.filter(b => b.kind === 'รายเดือน');
   const billed = mb.reduce((a, b) => a + +b.total, 0), paid = mb.filter(b => b.status === 'ชำระแล้ว'), got = paid.reduce((a, b) => a + +b.paidAmount, 0);
   const rank = b => b.status === 'รออนุมัติ' ? 0 : isOverdue(b) ? 1 : 2;
-  let list = seg === 'todo' ? openBills().filter(billTypeOk).sort((a, b) => rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate)) : seg === 'paid' ? inMonth.filter(b => b.status === 'ชำระแล้ว') : inMonth;
-  const nTodo = openBills().filter(billTypeOk).length, typeBar = billTypeBar(seg === 'todo' ? openBills() : inMonth0);
+  const isC = (UI.billType || 'all') === 'all', cTodo = () => comboAll(D.bills).filter(b => b.status !== 'ชำระแล้ว');
+  let list = isC ? (seg === 'todo' ? cTodo().sort((a, b) => rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate)) : comboAll(inMonth0).filter(b => seg !== 'paid' || b.status === 'ชำระแล้ว').sort((a, b) => a.room.localeCompare(b.room, undefined, { numeric: true })))
+    : seg === 'todo' ? openBills().filter(billTypeOk).sort((a, b) => rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate)) : seg === 'paid' ? inMonth.filter(b => b.status === 'ชำระแล้ว') : inMonth;
+  const nTodo = isC ? cTodo().length : openBills().filter(billTypeOk).length, typeBar = billTypeBar(seg === 'todo' ? openBills() : inMonth0);
   return {
     title: 'บิล / เงิน', sub: seg === 'todo' ? 'ทุกเดือน' : (mm === 'all' ? 'ทุกเดือน' : fmtMonth(mm)), right: `<button class="pill" onclick="newBillMenu()">+ ออกบิล</button>`,
     html: `${seg !== 'todo' ? `<select style="width:100%;margin-bottom:10px" onchange="UI.billMonth=this.value;render()"><option value="all" ${mm === 'all' ? 'selected' : ''}>ทุกเดือน</option>${months.map(m => `<option value="${m}" ${m === mm ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}</select>` : ''}
@@ -726,6 +787,7 @@ async function billRoom(id) {
   if (v === null) return; await act('updateBill', { id, room: v.trim() }, v.trim() ? 'ใส่เลขห้อง ' + v.trim() + ' แล้ว' : 'ลบเลขห้องแล้ว'); billSheet(id);
 }
 function billSheet(id) {
+  if (String(id).startsWith('C|')) return comboSheet(id);
   const b = billById(id); if (!b) return;
   const slip = b.slipId && D.slips.find(s => s.id === b.slipId);
   openSheet(`<h3>${esc(billTitle(b))}</h3><div class="muted small">${b.room ? 'ห้อง ' + esc(b.room) + ' · ' : ''}${esc(b.tenantName)}${b.payPhone ? ' · ' + esc(b.payPhone) : ''} · ${esc(b.no)}${!b.tenantId ? ` · <span class="pl">บิลนอก</span> <a class="tap" style="color:var(--o)" onclick="billRoom(${q(b.id)})">${b.room ? '✎ แก้เลขห้อง' : '＋ ใส่เลขห้อง'}</a>` : ''}</div>
@@ -746,6 +808,7 @@ function billSheet(id) {
     ${b.status === 'ชำระแล้ว' ? `<button class="btn bad blk" onclick="unpay(${q(b.id)})">ยกเลิกการรับเงิน</button>` : ''}`);
 }
 function shareBill(id, w) {
+  if (String(id).startsWith('C|')) return comboShare(id, w);
   const b = billById(id), paid = b.status === 'ชำระแล้ว';
   (w ? t => lineTo(w, t) : openLine)(paid ? `ใบเสร็จรับเงิน ${S().apartmentName}\nห้อง ${b.room} · ${billTitle(b)}\nยอด ${money(b.total)} บาท · ${b.payMethod}\nเลขที่ ${b.receiptNo}\n${FL().billLink ? 'ดูใบเสร็จ: ' + billUrl(b) : 'ขอบคุณครับ'}`
     : `${billTitle(b)} · ${S().apartmentName}\n${b.room ? 'ห้อง ' + b.room + ' ' : ''}คุณ${b.tenantName}\n` + b.items.map(i => `${i.l} ${money(i.a)}`).join('\n') + `\nรวม ${money(b.total)} บาท\nครบกำหนด ${fmtDate(b.dueDate)}` +
@@ -753,10 +816,12 @@ function shareBill(id, w) {
       (FL().app && b.tenantId ? `\nหรือเข้าแอปผู้เช่า: ${tenantUrl(b.room)}` : '\nโอนแล้วส่งสลิปในแชทนี้ได้เลยครับ'));
 }
 function nudge(id) {
+  if (String(id).startsWith('C|')) return comboShare(id);
   const b = billById(id);
   openLine(`เรียนคุณ${b.tenantName} ห้อง ${b.room}\n${billTitle(b)} ยอด ${money(b.total)} บาท ครบกำหนดเมื่อ ${fmtDate(b.dueDate)} (เลยมา ${daysBetween(b.dueDate, today())} วัน)\n${FL().slip ? 'รบกวนชำระและส่งสลิปในแอปผู้เช่าได้เลยครับ' : 'รบกวนชำระและส่งสลิปในแชทนี้ได้เลยครับ'}${FL().billLink ? '\n' + billUrl(b) : ''}`);
 }
-async function unpay(id) { if (!await uiConfirm('ยกเลิกการรับเงินบิลนี้? ใบเสร็จจะถูกยกเลิก')) return; await act('unpay', { id }, 'ยกเลิกแล้ว'); closeSheet(); render(); }
+async function unpay(id) {
+  if (String(id).startsWith('C|')) return comboSheet(id); if (!await uiConfirm('ยกเลิกการรับเงินบิลนี้? ใบเสร็จจะถูกยกเลิก')) return; await act('unpay', { id }, 'ยกเลิกแล้ว'); closeSheet(); render(); }
 // รูปสลิป/รูปแจ้งซ่อม: โหลดครั้งเดียวแล้วจำไว้ (ทั้งในหน้าและในแท็บนี้) เปิดซ้ำได้ทันที
 function getImg(fileId) {
   if (!fileId) return Promise.reject(new Error('ไม่มีรูป'));
@@ -1391,7 +1456,8 @@ function dBills(page, first) {
   if (page === 'approve' && !UI.apSeg) UI.apSeg = 'review';
   if (!tabs.some(t => t[0] === UI[key])) UI[key] = 'todo';
   const seg = UI[key], fn = tabs.find(t => t[0] === seg)[2], rank = b => b.status === 'รออนุมัติ' ? 0 : isOverdue(b) ? 1 : 2;
-  const list = D.bills.filter(fn).filter(page === 'approve' ? () => true : billTypeOk).sort((a, b) => seg === 'todo' || seg === 'over' || seg === 'due' || seg === 'review' ? rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate) || a.room.localeCompare(b.room, undefined, { numeric: true }) : 0);
+  const isC = page !== 'approve' && (UI.billType || 'all') === 'all', pool = isC ? comboAll(D.bills) : D.bills.filter(page === 'approve' ? () => true : billTypeOk);
+  const list = pool.filter(fn).sort((a, b) => seg === 'todo' || seg === 'over' || seg === 'due' || seg === 'review' ? rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate) || a.room.localeCompare(b.room, undefined, { numeric: true }) : 0);
   const qd = D.bills.filter(b => b.status === 'รออนุมัติ').sort((a, b) => (a.slipAt || '').localeCompare(b.slipAt || ''));
   let cur = null;
   if (page === 'approve') { const want = UI.apId || first; cur = qd.find(b => b.id === want) || qd[0] || null; UI.apCur = cur && cur.id; }
@@ -1401,7 +1467,7 @@ function dBills(page, first) {
     : `<button class="btn sm ok" onclick="paySheet(${q(b.id)})">💵 บันทึกรับเงิน</button> <button class="btn sm" onclick="${isOverdue(b) ? 'nudge' : 'shareBill'}(${q(b.id)})">📤 ${isOverdue(b) ? 'ทวง' : 'ส่งบิล'} LINE</button> <button class="btn sm" title="แก้ไขบิล" onclick="go('editbill/${b.id}')">✏️</button>`;
   const monthSel = `<select style="font-size:14px;padding:7px 10px" onchange="UI.billMonth=this.value;render()"><option value="all" ${mm === 'all' ? 'selected' : ''}>ทุกเดือน</option>${months.map(m => `<option value="${m}" ${m === mm ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}</select>`;
   const table = `<div class="card" style="padding:0;margin:0;display:flex;flex-direction:column;overflow:hidden">
-    <div style="padding:12px 16px 0"><div class="dtab" style="margin:0">${tabs.map(([k, l, f]) => `<button class="${k === seg ? 'on' : ''}" onclick="UI.${key}='${k}';render()">${l} ${k === 'all' ? '' : D.bills.filter(f).filter(page === 'approve' ? () => true : billTypeOk).length}</button>`).join('')}</div>${page === 'approve' ? '' : '<div style="margin-top:10px">' + billTypeBar(D.bills.filter(fn)) + '</div>'}</div>
+    <div style="padding:12px 16px 0"><div class="dtab" style="margin:0">${tabs.map(([k, l, f]) => `<button class="${k === seg ? 'on' : ''}" onclick="UI.${key}='${k}';render()">${l} ${k === 'all' ? '' : pool.filter(f).length}</button>`).join('')}</div>${page === 'approve' ? '' : '<div style="margin-top:10px">' + billTypeBar(D.bills.filter(fn)) + '</div>'}</div>
     <div style="overflow:auto"><table class="dt"><tr><th>ห้อง</th><th>ผู้เช่า</th><th>รายการ</th>${page === 'approve' ? '' : '<th>เลขบิล</th>'}<th class="r">ยอด</th><th>${seg === 'paid' ? 'วันที่รับ' : 'ครบกำหนด'}</th><th>สถานะ</th>${page === 'approve' ? '' : '<th></th>'}</tr>
     ${list.map(b => `<tr class="tap ${cur && cur.id === b.id ? 'cur' : ''}" onclick="${page === 'approve' && b.status === 'รออนุมัติ' ? `UI.apId=${q(b.id)};render()` : `billSheet(${q(b.id)})`}"><td><b>${esc(b.room)}</b></td><td>${esc(b.tenantName)}</td><td class="small">${esc(billTitle(b))}</td>${page === 'approve' ? '' : `<td class="muted small">${esc(b.no)}</td>`}
       <td class="r"><b>${fmtB(b.total)}</b></td><td style="${isOverdue(b) ? 'color:var(--bad)' : ''}">${seg === 'paid' ? fmtDate(b.paidDate) : fmtDate(b.dueDate)}</td><td>${statusPill(b)}</td>${page === 'approve' ? '' : `<td class="r" onclick="event.stopPropagation()">${act_(b)}</td>`}</tr>`).join('')}</table>
@@ -1464,6 +1530,7 @@ function payGrab() {
   const tg = $('#pLine'); if (tg) PAYS.line = tg.classList.contains('on');
 }
 function paySheet(id, method) {
+  if (String(id).startsWith('C|')) return comboPay(id);
   const b = billById(id); if (!b) return;
   if (!PAYS || PAYS.id !== id || !$('#sbg').classList.contains('on')) PAYS = { id, method: OWN() ? 'โอน/พร้อมเพย์' : 'เงินสด', amount: +b.total, date: today(), note: '', img: '', imgName: '', line: true };
   else payGrab();
@@ -2537,7 +2604,7 @@ function billA4(id, lang) {
   const b = billById(id), s = S(); if (!b) return; closeSheet();
   lang = lang || (localStorage.getItem('rcLang') || 'th'); try { localStorage.setItem('rcLang', lang); } catch (e) {}
   const t0 = tenantById(b.tenantId), paid = b.status === 'ชำระแล้ว', no = paid && b.receiptNo ? b.receiptNo : b.no, EN = lang === 'en';
-  docShow({ kind: 'invoice', lang, no, bill: b, idCard: t0 ? t0.idCard : '', link: FL().billLink ? billUrl(b) : '',
+  docShow({ kind: 'invoice', lang, no, bill: b, idCard: t0 ? t0.idCard : '', link: FL().billLink && !b._combo ? billUrl(b) : '',
     b: { name: s.buildingName || s.apartmentName, address: s.address, tel: s.lineTel1 || s.phone, landlord: s.landlordName || s.apartmentName }, pay: { promptpay: s.promptpay, bank: s.bankInfo, cash: s.cashInfo } },
     `<button class="btn sm" onclick="billA4(${q(id)},'${EN ? 'th' : 'en'}')">${EN ? '🇹🇭 ไทย' : '🇬🇧 English'}</button>`);
   const t = $('#docOv .dovbar b'); if (t) t.textContent = (EN ? (paid ? 'Receipt ' : 'Invoice ') : (paid ? 'ใบเสร็จรับเงิน ' : 'ใบแจ้งหนี้ ')) + no + (b.room ? (EN ? ' · Room ' : ' · ห้อง ') + b.room : '');
