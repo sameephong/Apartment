@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9.1">
+<link rel="stylesheet" href="app.css?v=9.2">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=9.1"></script>
-<script src="docs.js?v=9.1"></script>
-<script src="printer.js?v=9.1"></script>
+<script src="common.js?v=9.2"></script>
+<script src="docs.js?v=9.2"></script>
+<script src="printer.js?v=9.2"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -686,21 +686,27 @@ async function nbSave() {
 async function delBill(id) { if (!await uiConfirm('ลบบิลนี้?')) return; await act('deleteBill', { id }, 'ลบบิลแล้ว'); closeSheet(); go('bills'); }
 
 /* ---------- O8 รายการบิล ---------- */
+// แยกช่องบิล: รวมบิล (ทั้งหมด) · บิลค่าเช่า · บิลน้ำไฟ
+const billTypeOk = b => { const t = UI.billType || 'all'; return t === 'all' || (b.part || '') === t; };
+function billTypeBar(pool) {
+  const t = UI.billType || 'all', n = k => pool.filter(b => k === 'all' || (b.part || '') === k).length;
+  return `<div class="rpchips" style="margin-bottom:10px">${[['all', '📋 รวมบิล'], ['rent', '🏠 บิลค่าเช่า'], ['util', '💧 บิลน้ำไฟ']].map(([k, l]) => `<span class="chip ${t === k ? 'on' : ''}" onclick="UI.billType='${k}';render()">${l} · ${n(k)}</span>`).join('')}</div>`;
+}
 VIEWS.bills = () => {
   const months = [...new Set(D.bills.map(b => b.month))].sort().reverse();
   if (!UI.billMonth || (UI.billMonth !== 'all' && !months.includes(UI.billMonth))) UI.billMonth = latestMonthly() || months[0] || curMonth();
   const seg = UI.billSeg, mm = UI.billMonth;
-  const inMonth = D.bills.filter(b => mm === 'all' || b.month === mm), mb = inMonth.filter(b => b.kind === 'รายเดือน');
+  const inMonth0 = D.bills.filter(b => mm === 'all' || b.month === mm), inMonth = inMonth0.filter(billTypeOk), mb = inMonth.filter(b => b.kind === 'รายเดือน');
   const billed = mb.reduce((a, b) => a + +b.total, 0), paid = mb.filter(b => b.status === 'ชำระแล้ว'), got = paid.reduce((a, b) => a + +b.paidAmount, 0);
   const rank = b => b.status === 'รออนุมัติ' ? 0 : isOverdue(b) ? 1 : 2;
-  let list = seg === 'todo' ? openBills().sort((a, b) => rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate)) : seg === 'paid' ? inMonth.filter(b => b.status === 'ชำระแล้ว') : inMonth;
-  const nTodo = openBills().length;
+  let list = seg === 'todo' ? openBills().filter(billTypeOk).sort((a, b) => rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate)) : seg === 'paid' ? inMonth.filter(b => b.status === 'ชำระแล้ว') : inMonth;
+  const nTodo = openBills().filter(billTypeOk).length, typeBar = billTypeBar(seg === 'todo' ? openBills() : inMonth0);
   return {
     title: 'บิล / เงิน', sub: seg === 'todo' ? 'ทุกเดือน' : (mm === 'all' ? 'ทุกเดือน' : fmtMonth(mm)), right: `<button class="pill" onclick="newBillMenu()">+ ออกบิล</button>`,
     html: `${seg !== 'todo' ? `<select style="width:100%;margin-bottom:10px" onchange="UI.billMonth=this.value;render()"><option value="all" ${mm === 'all' ? 'selected' : ''}>ทุกเดือน</option>${months.map(m => `<option value="${m}" ${m === mm ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}</select>` : ''}
     ${mb.length && seg !== 'todo' ? `<div class="card"><div class="row"><span class="muted">เก็บแล้ว (บิลรายเดือน)</span><span class="sp"></span><b style="color:var(--ok)">${money(got)}</b><span class="muted">/ ${money(billed)}</span></div><div class="prog"><div style="width:${billed ? got / billed * 100 : 0}%"></div></div>
       <div class="muted small">ชำระแล้ว ${paid.length}/${mb.length} ห้อง · โอน ${paid.filter(b => b.payMethod === 'โอน/พร้อมเพย์').length} · เงินสด ${paid.filter(b => b.payMethod === 'เงินสด').length}</div></div>` : ''}
-    <div class="seg"><button class="${seg === 'todo' ? 'on' : ''}" onclick="UI.billSeg='todo';render()">ต้องจัดการ ${nTodo}</button><button class="${seg === 'all' ? 'on' : ''}" onclick="UI.billSeg='all';render()">ทั้งหมด</button><button class="${seg === 'paid' ? 'on' : ''}" onclick="UI.billSeg='paid';render()">ชำระแล้ว</button></div>
+    ${typeBar}<div class="seg"><button class="${seg === 'todo' ? 'on' : ''}" onclick="UI.billSeg='todo';render()">ต้องจัดการ ${nTodo}</button><button class="${seg === 'all' ? 'on' : ''}" onclick="UI.billSeg='all';render()">ทั้งหมด</button><button class="${seg === 'paid' ? 'on' : ''}" onclick="UI.billSeg='paid';render()">ชำระแล้ว</button></div>
     <div class="card" style="padding:2px 14px">${list.map(b => `<div class="item tap" onclick="billSheet(${q(b.id)})"><div style="flex:1;min-width:0"><b>${esc(b.room)}</b> <span class="muted">${esc((b.tenantName || '').split(' ')[0])}</span><div class="small muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(billTitle(b))}</div>${statusBadge(b)}</div>
       <div style="text-align:right"><b>${money(b.total)}</b><div style="margin-top:4px" onclick="event.stopPropagation()">${b.status === 'รออนุมัติ' ? `<button class="btn sm pri" onclick="go('approve/${b.id}')">ตรวจ</button>` : b.status === 'รอชำระ' ? `${isOverdue(b) ? `<button class="btn sm" onclick="nudge(${q(b.id)})">ทวง</button> ` : ''}<button class="btn sm ok" onclick="paySheet(${q(b.id)})">💵</button>` : `<span class="muted small">${esc(b.payMethod)}</span>`}</div></div></div>`).join('') || '<div class="empty">' + (seg === 'todo' ? 'ไม่มีบิลค้าง 👍' : 'ไม่มีบิล') + '</div>'}</div>`,
   };
@@ -1385,17 +1391,17 @@ function dBills(page, first) {
   if (page === 'approve' && !UI.apSeg) UI.apSeg = 'review';
   if (!tabs.some(t => t[0] === UI[key])) UI[key] = 'todo';
   const seg = UI[key], fn = tabs.find(t => t[0] === seg)[2], rank = b => b.status === 'รออนุมัติ' ? 0 : isOverdue(b) ? 1 : 2;
-  const list = D.bills.filter(fn).sort((a, b) => seg === 'todo' || seg === 'over' || seg === 'due' || seg === 'review' ? rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate) || a.room.localeCompare(b.room, undefined, { numeric: true }) : 0);
+  const list = D.bills.filter(fn).filter(page === 'approve' ? () => true : billTypeOk).sort((a, b) => seg === 'todo' || seg === 'over' || seg === 'due' || seg === 'review' ? rank(a) - rank(b) || a.dueDate.localeCompare(b.dueDate) || a.room.localeCompare(b.room, undefined, { numeric: true }) : 0);
   const qd = D.bills.filter(b => b.status === 'รออนุมัติ').sort((a, b) => (a.slipAt || '').localeCompare(b.slipAt || ''));
   let cur = null;
   if (page === 'approve') { const want = UI.apId || first; cur = qd.find(b => b.id === want) || qd[0] || null; UI.apCur = cur && cur.id; }
-  const mm = UI.billMonth, mb = D.bills.filter(b => b.kind === 'รายเดือน' && (mm === 'all' || b.month === mm)), billed = sumOf(mb, 'total'), got = sumOf(mb.filter(b => b.status === 'ชำระแล้ว'), 'paidAmount');
+  const mm = UI.billMonth, mb = D.bills.filter(b => b.kind === 'รายเดือน' && (mm === 'all' || b.month === mm) && (page === 'approve' || billTypeOk(b))), billed = sumOf(mb, 'total'), got = sumOf(mb.filter(b => b.status === 'ชำระแล้ว'), 'paidAmount');
   const act_ = b => b.status === 'ชำระแล้ว' ? `<button class="btn sm" onclick="billA4(${q(b.id)})">🧾 ใบเสร็จ</button> <button class="btn sm" onclick="unpay(${q(b.id)})">↩ ยกเลิก</button>`
     : b.status === 'รออนุมัติ' && !OWN() ? `<button class="btn sm pri" onclick="UI.apId=${q(b.id)};go('approve')">ตรวจสลิป</button> <button class="btn sm ok" onclick="paySheet(${q(b.id)})">💵</button>`
     : `<button class="btn sm ok" onclick="paySheet(${q(b.id)})">💵 บันทึกรับเงิน</button> <button class="btn sm" onclick="${isOverdue(b) ? 'nudge' : 'shareBill'}(${q(b.id)})">📤 ${isOverdue(b) ? 'ทวง' : 'ส่งบิล'} LINE</button> <button class="btn sm" title="แก้ไขบิล" onclick="go('editbill/${b.id}')">✏️</button>`;
   const monthSel = `<select style="font-size:14px;padding:7px 10px" onchange="UI.billMonth=this.value;render()"><option value="all" ${mm === 'all' ? 'selected' : ''}>ทุกเดือน</option>${months.map(m => `<option value="${m}" ${m === mm ? 'selected' : ''}>${fmtMonth(m)}</option>`).join('')}</select>`;
   const table = `<div class="card" style="padding:0;margin:0;display:flex;flex-direction:column;overflow:hidden">
-    <div style="padding:12px 16px 0"><div class="dtab" style="margin:0">${tabs.map(([k, l, f]) => `<button class="${k === seg ? 'on' : ''}" onclick="UI.${key}='${k}';render()">${l} ${k === 'all' ? '' : D.bills.filter(f).length}</button>`).join('')}</div></div>
+    <div style="padding:12px 16px 0"><div class="dtab" style="margin:0">${tabs.map(([k, l, f]) => `<button class="${k === seg ? 'on' : ''}" onclick="UI.${key}='${k}';render()">${l} ${k === 'all' ? '' : D.bills.filter(f).filter(page === 'approve' ? () => true : billTypeOk).length}</button>`).join('')}</div>${page === 'approve' ? '' : '<div style="margin-top:10px">' + billTypeBar(D.bills.filter(fn)) + '</div>'}</div>
     <div style="overflow:auto"><table class="dt"><tr><th>ห้อง</th><th>ผู้เช่า</th><th>รายการ</th>${page === 'approve' ? '' : '<th>เลขบิล</th>'}<th class="r">ยอด</th><th>${seg === 'paid' ? 'วันที่รับ' : 'ครบกำหนด'}</th><th>สถานะ</th>${page === 'approve' ? '' : '<th></th>'}</tr>
     ${list.map(b => `<tr class="tap ${cur && cur.id === b.id ? 'cur' : ''}" onclick="${page === 'approve' && b.status === 'รออนุมัติ' ? `UI.apId=${q(b.id)};render()` : `billSheet(${q(b.id)})`}"><td><b>${esc(b.room)}</b></td><td>${esc(b.tenantName)}</td><td class="small">${esc(billTitle(b))}</td>${page === 'approve' ? '' : `<td class="muted small">${esc(b.no)}</td>`}
       <td class="r"><b>${fmtB(b.total)}</b></td><td style="${isOverdue(b) ? 'color:var(--bad)' : ''}">${seg === 'paid' ? fmtDate(b.paidDate) : fmtDate(b.dueDate)}</td><td>${statusPill(b)}</td>${page === 'approve' ? '' : `<td class="r" onclick="event.stopPropagation()">${act_(b)}</td>`}</tr>`).join('')}</table>
