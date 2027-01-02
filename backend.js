@@ -7,7 +7,7 @@
  * ไฟล์นี้ใช้เป็นโหมดทดลองในเบราว์เซอร์ได้ด้วย (ไม่ต้องแก้)
  ******************************************************************/
 
-const APP_VER = '9.6';
+const APP_VER = '9.7';
 const SCHEMA = {
   Settings: ['key', 'value', 'description'],
   Rooms:    ['room', 'floor', 'type', 'rent', 'status', 'note',
@@ -17,7 +17,8 @@ const SCHEMA = {
   Tenants:  ['id', 'room', 'name', 'phone', 'lineId', 'startDate', 'endDate', 'deposit',
              'status', 'moveOutDate', 'pin', 'note', 'createdAt',
              'advanceRent', 'keyDeposit', 'cardFee', 'contractMonths', 'refundAmount', 'refundStatus', 'refundDate',
-             'idCard', 'idAddress', 'contractNo', 'docLang', 'signMode', 'signed', 'docToken', 'docHtml', 'docDate', 'createdBy', 'docAttach'],
+             'idCard', 'idAddress', 'contractNo', 'docLang', 'signMode', 'signed', 'docToken', 'docHtml', 'docDate', 'createdBy', 'docAttach',
+             'phone2', 'phone3', 'facebook', 'vehicles'], // vehicles = JSON [{t:'car'|'moto', p:'ทะเบียน', n:'หมายเหตุ'}]
   Meters:   ['month', 'room', 'waterPrev', 'waterCur', 'elecPrev', 'elecCur', 'updatedAt', 'readDate', 'prevReset'],
   Bills:    ['id', 'no', 'token', 'kind', 'month', 'room', 'tenantId', 'tenantName', 'items',
              'waterUnits', 'elecUnits', 'total', 'dueDate', 'status', 'createdAt',
@@ -505,8 +506,17 @@ function api_saveTenant(req) {
   const p = req.tenant || {};
   const t = findBy_('Tenants', 'id', String(p.id || ''));
   if (!t) throw new Error('ไม่พบผู้เช่า');
-  ['name', 'phone', 'lineId', 'startDate', 'endDate', 'deposit', 'keyDeposit', 'advanceRent', 'contractMonths', 'note'].forEach(k => { if (p[k] !== undefined) t[k] = p[k]; });
+  ['name', 'phone', 'lineId', 'startDate', 'endDate', 'deposit', 'keyDeposit', 'advanceRent', 'contractMonths', 'note', 'phone2', 'phone3', 'facebook'].forEach(k => { if (p[k] !== undefined) t[k] = p[k]; });
+  if (p.vehicles !== undefined) t.vehicles = cleanVehicles_(p.vehicles);
   writeRow_('Tenants', t, t._row);
+}
+// รถประจำห้อง: เก็บเป็น JSON · ทะเบียนซ้ำ/ว่างตัดทิ้ง · ไม่เกิน 8 คัน
+function cleanVehicles_(v) {
+  let a = v; if (typeof a === 'string') { try { a = a ? JSON.parse(a) : []; } catch (e) { a = []; } }
+  const seen = {};
+  a = (Array.isArray(a) ? a : []).map(x => ({ t: x && x.t === 'moto' ? 'moto' : 'car', p: String(x && x.p || '').trim().slice(0, 30), n: String(x && x.n || '').trim().slice(0, 60) }))
+    .filter(x => x.p && !seen[x.p] && (seen[x.p] = 1)).slice(0, 8);
+  return a.length ? JSON.stringify(a) : '';
 }
 
 /** เจ้าของหอตั้งรหัสเข้าระบบให้ผู้เช่าเอง (ตัวเลข 4–8 หลัก) หรือเว้นว่างให้ระบบสุ่ม */
