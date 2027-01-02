@@ -148,7 +148,10 @@ async function rpPrint() {
 function rpSave() {
   const cv = RPB && (RPB.hd || RPB.cv); if (!cv) return; const b = billById(RPB.id);
   const name = (b.status === 'ชำระแล้ว' ? 'Receipt-' : 'Invoice-') + (b.room ? b.room + '-' : '') + (b.status === 'ชำระแล้ว' && b.receiptNo ? b.receiptNo : b.no) + '.png';
-  cv.toBlob(blob => imgSaveView(blob, name), 'image/png');
+  // สร้างไฟล์ทันทีในจังหวะที่กด (ไม่รอ toBlob) เพื่อให้ iPhone ยอมเปิดเมนูบันทึกรูป
+  const u = cv.toDataURL('image/png'), bin = atob(u.split(',')[1]), arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  imgSaveView(new Blob([arr], { type: 'image/png' }), name);
 }
 
 // ---------- พิมพ์ผ่านหน้าต่างพิมพ์ของเครื่อง (USB / เครื่องที่ติดตั้งไดรเวอร์) · จัดหน้ากระดาษกว้าง 58 มม. ----------

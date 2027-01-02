@@ -281,21 +281,34 @@ function docPdfReady(blob, file, name, n, kind) {
     else close();
   });
 }
-// บันทึกรูป: มือถือ = แสดงรูปเต็มจอ ให้กดค้าง → "บันทึกลงในรูปภาพ" (ไม่เปิดแชร์/ไม่เด้งไป Instagram) · คอม = ดาวน์โหลดไฟล์
+// บันทึกรูป: iPhone = เปิดเมนูแชร์ของเครื่องทันที → แตะ "บันทึกรูปภาพ" · Android/คอม = ดาวน์โหลดลงเครื่องทันที
+// ถ้าเมนูแชร์เปิดเองไม่ได้ (เบราว์เซอร์ไม่อนุญาต) จะแสดงรูปเต็มจอ พร้อมปุ่มบันทึก และกดค้างที่รูปได้
 function imgSaveView(blob, name, keep) {
-  const url = URL.createObjectURL(blob), mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent), en = document.documentElement.lang === 'en' || /[?&]lang=en/.test(location.search);
-  if (!mobile) { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return; }
-  if (!document.getElementById('imgsvCss')) { const st = document.createElement('style'); st.id = 'imgsvCss'; st.textContent = '.imgsv{position:fixed;inset:0;z-index:9800;background:#111827;display:flex;flex-direction:column;font-family:inherit}.imgsv-bar{display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 10px;color:#fff;font-size:15px}.imgsv-bar b{flex:1}.imgsv-x{background:#374151;color:#fff;border:0;border-radius:10px;font-size:18px;width:40px;height:40px}.imgsv-in{flex:1;overflow:auto;padding:8px 12px;text-align:center;-webkit-overflow-scrolling:touch}.imgsv-in img{max-width:100%;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}.imgsv-ft{padding:10px 14px max(12px,env(safe-area-inset-bottom))}.imgsv-ft button{width:100%;padding:12px;border-radius:10px;border:0;font-size:15px;background:#fff}'; document.head.appendChild(st); }
-  const w = document.createElement('div'); w.className = 'imgsv';
-  w.innerHTML = `<div class="imgsv-bar"><b>${en ? 'Press and hold the image → “Save to Photos”' : 'กดค้างที่รูป → เลือก “บันทึกลงในรูปภาพ”'}</b><button class="imgsv-x" data-a="x">✕</button></div>
-    <div class="imgsv-in"><img src="${url}" alt="${dEsc(name)}"></div>${keep ? `<div class="imgsv-ft"><button data-a="keep">📁 เก็บเข้าแฟ้มห้อง ${dEsc(keep.room)}</button></div>` : ''}`;
-  document.body.appendChild(w);
-  w.addEventListener('click', e => {
-    const b = e.target.closest('[data-a]'); if (!b) return;
-    if (b.dataset.a === 'x') { w.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); return; }
-    b.disabled = true; b.textContent = 'กำลังอัปโหลด…'; const r = new FileReader();
-    r.onload = () => keep.save(r.result, name).then(() => { b.textContent = '✓ เก็บแล้ว · ดูได้ที่หน้าห้อง › เอกสาร'; }).catch(err => { b.disabled = false; b.textContent = '📁 ลองอีกครั้ง'; alert(err.message); }); r.readAsDataURL(blob);
-  });
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), en = document.documentElement.lang === 'en' || /[?&]lang=en/.test(location.search);
+  const file = (() => { try { return new File([blob], name, { type: blob.type || 'image/png' }); } catch (e) { return null; } })();
+  const canShare = !!(ios && file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] })));
+  const say = m => { if (typeof window.toast === 'function') window.toast(m); };
+  if (!ios && !keep) { dlBlob(blob, name); say(en ? 'Saved to Downloads' : '⬇️ บันทึกรูปลงเครื่องแล้ว (โฟลเดอร์ดาวน์โหลด)'); return; }
+  const share = () => navigator.share({ files: [file] });
+  const overlay = () => {
+    if (!document.getElementById('imgsvCss')) { const st = document.createElement('style'); st.id = 'imgsvCss'; st.textContent = '.imgsv{position:fixed;inset:0;z-index:9800;background:#111827;display:flex;flex-direction:column;font-family:inherit}.imgsv-bar{display:flex;align-items:center;gap:10px;padding:max(12px,env(safe-area-inset-top)) 14px 10px;color:#fff;font-size:15px}.imgsv-bar b{flex:1}.imgsv-x{background:#374151;color:#fff;border:0;border-radius:10px;font-size:18px;width:40px;height:40px}.imgsv-in{flex:1;overflow:auto;padding:8px 12px;text-align:center;-webkit-overflow-scrolling:touch}.imgsv-in img{max-width:100%;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto;user-select:auto}.imgsv-ft{display:flex;flex-direction:column;gap:8px;padding:10px 14px max(12px,env(safe-area-inset-bottom))}.imgsv-ft button{width:100%;padding:13px;border-radius:10px;border:0;font-size:16px;background:#fff;font-family:inherit}.imgsv-ft button.pri{background:#2563eb;color:#fff;font-weight:700}'; document.head.appendChild(st); }
+    const w = document.createElement('div'); w.className = 'imgsv';
+    const hint = canShare ? (en ? 'Tap “Save image” below' : 'แตะปุ่ม “บันทึกรูป” ด้านล่าง → เลือก “บันทึกรูปภาพ”') : (en ? 'Press and hold the image → “Save to Photos”' : 'กดค้างที่รูป → เลือก “บันทึกลงในรูปภาพ”');
+    w.innerHTML = `<div class="imgsv-bar"><b>${hint}</b><button class="imgsv-x" data-a="x">✕</button></div>
+      <div class="imgsv-in"><img alt="${dEsc(name)}"></div><div class="imgsv-ft">${canShare ? `<button class="pri" data-a="share">⬇️ ${en ? 'Save image' : 'บันทึกรูป'}</button>` : ''}${!ios ? `<button class="pri" data-a="dl">⬇️ ${en ? 'Save image' : 'บันทึกรูปลงเครื่อง'}</button>` : ''}${keep ? `<button data-a="keep">📁 เก็บเข้าแฟ้มห้อง ${dEsc(keep.room)}</button>` : ''}</div>`;
+    const r0 = new FileReader(); r0.onload = () => { w.querySelector('img').src = r0.result; }; r0.readAsDataURL(blob); // ใช้ data URL (กดค้างบันทึกได้จริงบน iPhone)
+    document.body.appendChild(w);
+    w.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
+      if (a === 'x') return w.remove();
+      if (a === 'share') return share().then(() => w.remove()).catch(err => { if (err.name !== 'AbortError') alert((en ? 'Cannot open share menu: ' : 'เปิดเมนูบันทึกไม่ได้: ') + err.message + (en ? '\nPress and hold the image instead' : '\nให้กดค้างที่รูปแทน')); });
+      if (a === 'dl') { dlBlob(blob, name); say('⬇️ บันทึกรูปลงเครื่องแล้ว'); return; }
+      b.disabled = true; b.textContent = 'กำลังอัปโหลด…'; const r = new FileReader();
+      r.onload = () => keep.save(r.result, name).then(() => { b.textContent = '✓ เก็บแล้ว · ดูได้ที่หน้าห้อง › เอกสาร'; }).catch(err => { b.disabled = false; b.textContent = '📁 ลองอีกครั้ง'; alert(err.message); }); r.readAsDataURL(blob);
+    });
+  };
+  if (keep || !canShare) return overlay();
+  share().catch(err => { if (err.name !== 'AbortError') overlay(); }); // เปิดเมนูแชร์ทันที · ถ้าถูกบล็อกค่อยแสดงหน้ารูป
 }
 function dlBlob(blob, name) { const u = URL.createObjectURL(blob), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
 // แปลรายการในบิลเป็นภาษาอังกฤษ (ใช้กับใบเสร็จ A4 และ 58 มม.)
