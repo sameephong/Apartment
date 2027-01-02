@@ -12,12 +12,12 @@
 <link rel="preconnect" href="https://script.google.com"><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9.5">
+<link rel="stylesheet" href="app.css?v=9.6">
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>')</script>
-<script src="common.js?v=9.5"></script>
-<script src="docs.js?v=9.5"></script>
-<script src="printer.js?v=9.5"></script>
+<script src="common.js?v=9.6"></script>
+<script src="docs.js?v=9.6"></script>
+<script src="printer.js?v=9.6"></script>
 </head>
 <body class="admin">
 <div class="wrap">
@@ -388,7 +388,7 @@ function ciCalc() {
   const d = o.startDate || today(), m = d.slice(0, 7), dim = new Date(+m.slice(0, 4), +m.slice(5, 7), 0).getDate(), days = dim - +d.slice(8) + 1;
   const adv = Math.max(0, +o.advanceMonths || 0), rows = [], rent = +r.rent || 0, part = partRent(rent, days, dim), dr = +S().dailyRate || 0;
   const pl = days >= dim ? fmtMonthS(m) : +d.slice(8) + '–' + dim + ' ' + TH_MONTHS_S[+m.slice(5) - 1] + ' (' + days + ' วัน)';
-  const how = days < dim ? (dr ? `${days} วัน × ${money(dr)}` : 'คิดตามสัดส่วนวัน') : '';
+  const how = days < dim ? (dr ? `${money(rent)} − ${dim - days} วันที่ไม่ได้อยู่ × ${money(dr)}` : 'คิดตามสัดส่วนวัน') : '';
   if (adv) rows.push([days < dim ? 'ค่าเช่าล่วงหน้า ' + pl + (adv > 1 ? ' + ' + (adv - 1) + ' เดือน' : '') : 'ค่าเช่าล่วงหน้า ' + adv + ' เดือน', part + rent * (adv - 1), how || 'ใช้แทนค่าเช่าเดือนแรก']);
   else rows.push(['ค่าเช่า ' + pl, part, how]);
   if (+o.deposit) rows.push(['เงินประกัน', +o.deposit, 'คืนเมื่อครบสัญญา']);
@@ -1121,7 +1121,7 @@ async function delNews(id) { if (!await uiConfirm('ลบประกาศน�
 <script>
 /* ===================== v3 · หน้าจอคอม/Mac + โหมดเจ้าของจัดการเอง ===================== */
 window.matchMedia('(min-width:1024px)').addEventListener('change', () => { if (D) { closeSheet(); render(); } });
-const APP_FRONT = '9.1';
+const APP_FRONT = '9.6';
 const ME = () => (D && D.me) || {};
 const STAFF = () => ME().role === 'staff';
 const M = Object.assign({}, VIEWS); // หน้ามือถือเดิม
@@ -1742,10 +1742,10 @@ function setContent(tab) {
       <button class="btn pri" onclick="saveProfile()">บันทึกข้อมูลหอ</button></div>`,
     extra: `<div class="muted small" style="margin:4px 2px 6px">ตัวอย่างหัวบิลที่ผู้เช่าเห็น</div><div class="card" id="profPrev" style="max-width:980px"></div>`, after: profPrev };
   if (tab === 'movein') return { title: 'ค่าแรกเข้า / เงินประกัน', sub: 'ค่าเริ่มต้นตอนเช็คอินผู้เช่าใหม่ · แก้รายห้องได้ตอนเช็คอิน',
-    html: `<div id="fSet">${fields([['advanceMonths', 'ค่าเช่าล่วงหน้า (กี่เดือน · ใช้แทนค่าเช่าเดือนแรก)', 'n'], ['depositMonths', 'เงินประกัน (กี่เดือนของค่าเช่า · คืนเมื่อครบสัญญา)', 'n'], ['keyDeposit', 'มัดจำกุญแจ (บาท · คืนเมื่อคืนกุญแจ)', 'n'], ['cardFee', 'ค่าคีย์การ์ด (บาท · ไม่คืน)', 'n'], ['contractMonths', 'ระยะสัญญาเริ่มต้น (6 หรือ 12 เดือน)', 'n'], ['dailyRate', 'ค่าเช่ารายวัน (บาท/วัน · เข้า-ออกไม่เต็มเดือน · 0 = ตามสัดส่วน)', 'n']])}
+    html: `<div id="fSet">${fields([['advanceMonths', 'ค่าเช่าล่วงหน้า (กี่เดือน · ใช้แทนค่าเช่าเดือนแรก)', 'n'], ['depositMonths', 'เงินประกัน (กี่เดือนของค่าเช่า · คืนเมื่อครบสัญญา)', 'n'], ['keyDeposit', 'มัดจำกุญแจ (บาท · คืนเมื่อคืนกุญแจ)', 'n'], ['cardFee', 'ค่าคีย์การ์ด (บาท · ไม่คืน)', 'n'], ['contractMonths', 'ระยะสัญญาเริ่มต้น (6 หรือ 12 เดือน)', 'n'], ['dailyRate', 'ค่าเช่ารายวัน (บาท/วัน · เข้า-ออกไม่เต็มเดือน: ค่าเช่า − วันที่ไม่ได้อยู่ × ราคานี้ · 0 = ตามสัดส่วน)', 'n']])}
       <div class="card" style="font-size:14px"><b>🧾 รูปแบบบิลรายเดือน</b><select name="billMode" style="width:100%;margin-top:6px"><option value="advance" ${(s.billMode || '') === 'advance' ? 'selected' : ''}>เก็บค่าเช่าล่วงหน้าต้นเดือน — บิล 1 ธ.ค. = ค่าเช่า ธ.ค. + ค่าน้ำไฟ พ.ย.</option><option value="" ${(s.billMode || '') !== 'advance' ? 'selected' : ''}>ค่าเช่า + ค่าน้ำไฟเดือนเดียวกัน — บิลสิ้นเดือน</option></select>
-        <div class="muted small" style="margin-top:4px">แบบเก็บล่วงหน้า: วันแรกเข้าเก็บค่าเช่าตามวันที่อยู่จริงถึงสิ้นเดือน (ค่ารายวัน × วัน) · เดือนถัดไปเก็บค่าเช่าเต็มเดือน + ค่าน้ำไฟที่จดสิ้นเดือนก่อน</div></div></div>
-      <div class="card" style="background:#eef4ff;border:0;font-size:14px">📅 <b>เข้าระหว่างเดือน</b> ค่าเช่าเดือนแรก = จำนวนวันที่อยู่ (นับวันเข้าด้วย ถึงสิ้นเดือน) × ค่ารายวัน<br>${+s.dailyRate ? `เช่น เข้าวันที่ 20 พ.ย. (เดือนมี 30 วัน) = 11 วัน × ${money(s.dailyRate)} = <b>${money(11 * s.dailyRate)} บาท</b> (ไม่เกินค่าเช่าเต็มเดือน) · ใช้เป็นค่าเช่าล่วงหน้าตอนเข้า` : 'ยังไม่ได้ตั้งค่ารายวัน → คิดตามสัดส่วนวัน (ค่าเช่า × วันที่อยู่ ÷ วันในเดือน)'}</div>
+        <div class="muted small" style="margin-top:4px">แบบเก็บล่วงหน้า: วันแรกเข้าเก็บค่าเช่าเดือนนั้น = ค่าเช่าเต็มเดือน − วันที่ไม่ได้อยู่ × ค่ารายวัน · เดือนถัดไปเก็บค่าเช่าเต็มเดือน + ค่าน้ำไฟที่จดสิ้นเดือนก่อน</div></div></div>
+      <div class="card" style="background:#eef4ff;border:0;font-size:14px">📅 <b>เข้าระหว่างเดือน</b> ค่าเช่าเดือนแรก = ค่าเช่าเต็มเดือน − จำนวนวันที่ไม่ได้อยู่ × ค่ารายวัน (วันเข้านับเป็นวันที่อยู่)<br>${+s.dailyRate ? `เช่น ห้อง 3,500 เข้าวันที่ 2 ม.ค. (ไม่ได้อยู่ 1 วัน) = 3,500 − 1 × ${money(s.dailyRate)} = <b>${money(Math.max(0, 3500 - s.dailyRate))} บาท</b> · ใช้เป็นค่าเช่าล่วงหน้าตอนเข้า` : 'ยังไม่ได้ตั้งค่ารายวัน → คิดตามสัดส่วนวัน (ค่าเช่า × วันที่อยู่ ÷ วันในเดือน)'}</div>
       <div class="card" style="background:#f6f7f9;border:0;font-size:14px">ตัวอย่างห้อง 3,500: ค่าเช่าล่วงหน้า ${money(3500 * (+s.advanceMonths || 0))} + เงินประกัน ${money(3500 * (+s.depositMonths || 0))} + มัดจำกุญแจ ${money(s.keyDeposit)} + คีย์การ์ด ${money(s.cardFee)} = <b>${money(3500 * ((+s.advanceMonths || 0) + (+s.depositMonths || 0)) + (+s.keyDeposit || 0) + (+s.cardFee || 0))} บาท</b></div>
       <button class="btn pri" onclick="saveSettings('#fSet')">บันทึกการตั้งค่า</button>` };
   if (tab === 'rates') return { title: 'ค่าน้ำ / ค่าไฟ', sub: 'ใช้คำนวณบิลรายเดือน', html: `<div id="fSet">${fields(SET_FIELDS[0][1].filter(f => !['depositMonths', 'contractMonths'].includes(f[0])))}</div><button class="btn pri" onclick="saveSettings('#fSet')">บันทึกการตั้งค่า</button>` };
@@ -1915,7 +1915,7 @@ VIEWS.room = no => {
 function partRent(rent, days, dim) {
   const daily = +S().dailyRate || 0;
   if (days >= dim) return rent;
-  return daily > 0 ? Math.max(0, Math.min(rent, Math.round(days * daily))) : Math.round(rent * days / dim);
+  return daily > 0 ? Math.max(0, Math.round(rent - (dim - days) * daily)) : Math.round(rent * days / dim);
 }
 
 /* ---------- ค่าใช้จ่ายของตึก & กำไร ---------- */
